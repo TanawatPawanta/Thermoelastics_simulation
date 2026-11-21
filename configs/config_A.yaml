@@ -1,0 +1,66 @@
+# 2D Steady-State Heat Equation Simulation Configuration
+#
+# Governing PDE (Eq. 1):
+#   -k * (d^2T/dx^2 + d^2T/dy^2) = Q(x, y)
+#
+# Heat flux (Fourier's law, Eq. 2):
+#   q = -k * grad(T) = (-k * dT/dx, -k * dT/dy)
+#
+# Supported boundary conditions:
+#   - dirichlet (Eq. 3.a): T = value                      [degC or K]
+#   - neumann   (Eq. 3.b): k * (dT/dn_out) = value = q_in [W/m^2]
+#                          (0.0 = insulated/adiabatic,
+#                           > 0 = heat entering domain,
+#                           < 0 = heat leaving domain)
+
+material:
+  name: "Aluminum 6061"
+  thermal_conductivity: 167.0   # k [W/(m*K)]
+  density: 2700.0               # rho [kg/m^3] (reserved for transient/thermoelastic extensions)
+  specific_heat: 896.0          # cp [J/(kg*K)] (reserved for transient/thermoelastic extensions)
+
+geometry:
+  length_x: 1.0                 # Lx [m]
+  length_y: 0.6                 # Ly [m]
+
+grid:
+  nx: 81                        # Number of grid nodes along x (integer >= 3)
+  ny: 49                        # Number of grid nodes along y (integer >= 3)
+
+heat_source:
+  uniform_q: 0.0                # Uniform internal volumetric heat generation Q0 [W/m^3]
+  # Optional localized 2D Gaussian heat sources:
+  # gaussian_sources:
+  #   - x0: 0.5                 # Center x-coordinate [m]
+  #     y0: 0.3                 # Center y-coordinate [m]
+  #     amplitude: 50000.0      # Peak volumetric heat generation [W/m^3]
+  #     sigma: 0.08             # Gaussian spread radius [m]
+  gaussian_sources: []
+
+boundary_conditions:
+  left:
+    type: "dirichlet"
+    value: 100.0                # Fixed temperature T_b [degC]
+  right:
+    type: "dirichlet"
+    value: 20.0                 # Fixed temperature T_b [degC]
+  top:
+    type: "neumann"
+    value: 0.0                  # Insulated edge: q_in = 0 [W/m^2]
+  bottom:
+    type: "neumann"
+    value: 0.0                  # Insulated edge: q_in = 0 [W/m^2]
+
+output:
+  save_results: false           # Master flag: true = save outputs, false = display only (no disk writes)
+  result_dir: "result"          # Root folder containing solutions/ and figures/
+  run_name: "default"           # Filename prefix for saved solution and figure files
+  save_solution: true           # Save .npz arrays + .json summary when save_results is true
+  save_figures: true            # Save .png figures when save_results is true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 5              # Subsampling stride for heat flux arrows
+  figure_dpi: 120
