@@ -12,6 +12,34 @@ import yaml
 BoundaryType = Literal["dirichlet", "neumann"]
 VALID_BOUNDARY_TYPES: set[str] = {"dirichlet", "neumann"}
 
+# COMSOL Multiphysics–style mesh sensitivity presets ordered coarsest -> finest.
+# Each value is the dimensionless target element-size ratio alpha_m = h_target / max(Lx, Ly).
+MESH_PRESET_ORDER: tuple[str, ...] = (
+    "extremely_coarse",
+    "extra_coarse",
+    "coarser",
+    "coarse",
+    "normal",
+    "fine",
+    "finer",
+    "extra_fine",
+    "extremely_fine",
+)
+
+MESH_SENSITIVITY_PRESETS: dict[str, float] = {
+    "extremely_coarse": 1.0 / 6.0,
+    "extra_coarse": 1.0 / 8.0,
+    "coarser": 1.0 / 12.0,
+    "coarse": 1.0 / 18.0,
+    "normal": 1.0 / 28.0,
+    "fine": 1.0 / 44.0,
+    "finer": 1.0 / 64.0,
+    "extra_fine": 1.0 / 96.0,
+    "extremely_fine": 1.0 / 144.0,
+}
+
+VALID_MESH_SENSITIVITIES: set[str] = set(MESH_PRESET_ORDER) | {"custom"}
+
 
 @dataclass(frozen=True)
 class MaterialConfig:
@@ -33,10 +61,11 @@ class GeometryConfig:
 
 @dataclass(frozen=True)
 class GridConfig:
-    """Uniform structured grid node counts."""
+    """Resolved uniform structured grid node counts and COMSOL mesh sensitivity label."""
 
     nx: int  # Number of nodes along x (>= 3)
     ny: int  # Number of nodes along y (>= 3)
+    sensitivity: str = "custom"  # COMSOL preset name or "custom"
 
 
 @dataclass(frozen=True)
@@ -165,6 +194,43 @@ def _require_non_empty_str(value: Any, field_name: str) -> str:
     return value.strip()
 
 
+def resolve_mesh_grid(
+    sensitivity: str,
+    geometry: GeometryConfig,
+    nx: int | None = None,
+    ny: int | None = None,
+) -> GridConfig:
+    """Resolve a COMSOL-style mesh sensitivity preset into odd node counts (nx, ny).
+
+    Using characteristic length $L_{\\text{char}} = \\max(L_x, L_y)$ and target cell size
+    $h_{\\text{target}, m} = \\alpha_m L_{\\text{char}}$, the interval counts are rounded
+    up to even integers so that $N_x, N_y$ are odd and every mesh preset places an exact
+    grid node at the plate center $(L_x/2, L_y/2)$.
+    """
+    if not isinstance(sensitivity, str):
+        raise ValueError(f"'mesh.sensitivity' must be a string, got {sensitivity!r}.")
+    key = sensitivity.strip().lower().replace(" ", "_").replace("-", "_")
+    if key not in VALID_MESH_SENSITIVITIES:
+        raise ValueError(
+            f"'mesh.sensitivity' must be one of {list(MESH_PRESET_ORDER) + ['custom']}, "
+            f"got {sensitivity!r}."
+        )
+
+    if key == "custom":
+        resolved_nx = _require_int(nx, "mesh.nx", minimum=3)
+        resolved_ny = _require_int(ny, "mesh.ny", minimum=3)
+        return GridConfig(nx=resolved_nx, ny=resolved_ny, sensitivity="custom")
+
+    alpha = MESH_SENSITIVITY_PRESETS[key]
+    l_char = max(geometry.length_x, geometry.length_y)
+    h_target = alpha * l_char
+
+    # Round interval counts up to even integers (>= 2) -> odd node counts (>= 3)
+    n_int_x = max(2, 2 * math.ceil(geometry.length_x / (2.0 * h_target) - 1e-12))
+    n_int_y = max(2, 2 * math.ceil(geometry.length_y / (2.0 * h_target) - 1e-12))
+    return GridConfig(nx=n_int_x + 1, ny=n_int_y + 1, sensitivity=key)
+
+
 def _parse_boundary_condition(raw: Any, edge_name: str) -> BoundaryCondition:
     section = _require_mapping(raw, f"boundary_conditions.{edge_name}")
     bc_type_raw = section.get("type")
@@ -216,12 +282,35 @@ def parse_config(raw: dict[str, Any], source_path: Path | None = None) -> Simula
         length_y=_require_positive_float(geom_raw.get("length_y"), "geometry.length_y"),
     )
 
-    # Grid
-    grid_raw = _require_mapping(root.get("grid"), "grid")
-    grid = GridConfig(
-        nx=_require_int(grid_raw.get("nx"), "grid.nx", minimum=3),
-        ny=_require_int(grid_raw.get("ny"), "grid.ny", minimum=3),
-    )
+    # Mesh / Grid (prefers COMSOL-style `mesh.sensitivity`; also supports legacy `grid`)
+    if "mesh" in root and root["mesh"] is not None:
+        mesh_raw = _require_mapping(root["mesh"], "mesh")
+        sensitivity = mesh_raw.get("sensitivity")
+        if sensitivity is None:
+            raise ValueError("Config section 'mesh' must define 'sensitivity'.")
+        grid = resolve_mesh_grid(
+            sensitivity=sensitivity,
+            geometry=geometry,
+            nx=mesh_raw.get("nx"),
+            ny=mesh_raw.get("ny"),
+        )
+    elif "grid" in root and root["grid"] is not None:
+        grid_raw = _require_mapping(root["grid"], "grid")
+        if "sensitivity" in grid_raw and grid_raw["sensitivity"] is not None:
+            grid = resolve_mesh_grid(
+                sensitivity=grid_raw["sensitivity"],
+                geometry=geometry,
+                nx=grid_raw.get("nx"),
+                ny=grid_raw.get("ny"),
+            )
+        else:
+            grid = GridConfig(
+                nx=_require_int(grid_raw.get("nx"), "grid.nx", minimum=3),
+                ny=_require_int(grid_raw.get("ny"), "grid.ny", minimum=3),
+                sensitivity="custom",
+            )
+    else:
+        raise ValueError("Config must include a 'mesh' section defining 'sensitivity'.")
 
     # Heat source (optional section)
     hs_raw = root.get("heat_source") or {}
@@ -330,3 +419,9 @@ def with_save_results(config: SimulationConfig, save_results: bool) -> Simulatio
     """Return a copy of `config` with `output.save_results` overridden."""
     flag = _require_bool(save_results, "save_results")
     return replace(config, output=replace(config.output, save_results=flag))
+
+
+def with_mesh_sensitivity(config: SimulationConfig, sensitivity: str) -> SimulationConfig:
+    """Return a copy of `config` with `grid` resolved for a COMSOL mesh sensitivity preset."""
+    resolved = resolve_mesh_grid(sensitivity=sensitivity, geometry=config.geometry)
+    return replace(config, grid=resolved)

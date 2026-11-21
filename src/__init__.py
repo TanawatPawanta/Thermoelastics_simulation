@@ -1,6 +1,8 @@
 """2D steady-state heat conduction simulation package."""
 
 from .config_loader import (
+    MESH_PRESET_ORDER,
+    MESH_SENSITIVITY_PRESETS,
     BoundaryCondition,
     BoundaryConditionsConfig,
     GaussianSource,
@@ -13,12 +15,23 @@ from .config_loader import (
     VisualizationConfig,
     load_config,
     parse_config,
+    resolve_mesh_grid,
+    with_mesh_sensitivity,
     with_save_results,
 )
 from .heat_solver import SimulationResult, evaluate_heat_source, solve_steady_state_heat
-from .io_utils import save_figure, save_solution
+from .io_utils import save_figure, save_mesh_study_report, save_solution
+from .mesh_study import (
+    MeshStudyEntry,
+    MeshStudyReport,
+    format_mesh_study_table,
+    format_multi_config_summary,
+    run_mesh_independence_study,
+)
 
 __all__ = [
+    "MESH_PRESET_ORDER",
+    "MESH_SENSITIVITY_PRESETS",
     "BoundaryCondition",
     "BoundaryConditionsConfig",
     "GaussianSource",
@@ -26,15 +39,23 @@ __all__ = [
     "GridConfig",
     "HeatSourceConfig",
     "MaterialConfig",
+    "MeshStudyEntry",
+    "MeshStudyReport",
     "OutputConfig",
     "SimulationConfig",
     "SimulationResult",
     "VisualizationConfig",
     "evaluate_heat_source",
+    "format_mesh_study_table",
+    "format_multi_config_summary",
     "load_config",
     "parse_config",
+    "resolve_mesh_grid",
+    "run_mesh_independence_study",
     "save_figure",
+    "save_mesh_study_report",
     "save_solution",
     "solve_steady_state_heat",
+    "with_mesh_sensitivity",
     "with_save_results",
 ]

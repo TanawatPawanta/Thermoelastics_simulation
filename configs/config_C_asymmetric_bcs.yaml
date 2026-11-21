@@ -1,0 +1,51 @@
+# Config C — 2D Four-Edge Asymmetric Dirichlet Plate (Laplace Corner Gradients)
+# Copper plate with distinct fixed temperatures on Left (150 degC), Top (80 degC),
+# Right (20 degC), and Bottom (20 degC).
+
+material:
+  name: "Copper C110"
+  thermal_conductivity: 401.0   # k [W/(m*K)]
+  density: 8960.0               # rho [kg/m^3]
+  specific_heat: 385.0          # cp [J/(kg*K)]
+
+geometry:
+  length_x: 1.0                 # Lx [m]
+  length_y: 0.8                 # Ly [m]
+
+mesh:
+  # COMSOL-style mesh sensitivity presets (coarsest -> finest):
+  #   extremely_coarse | extra_coarse | coarser | coarse |
+  #   normal | fine | finer | extra_fine | extremely_fine | custom
+  sensitivity: "fine"
+
+heat_source:
+  uniform_q: 0.0                # No internal heat generation [W/m^3]
+  gaussian_sources: []
+
+boundary_conditions:
+  left:
+    type: "dirichlet"
+    value: 150.0                # Hot left edge T_b [degC]
+  right:
+    type: "dirichlet"
+    value: 20.0                 # Cold right edge T_b [degC]
+  top:
+    type: "dirichlet"
+    value: 80.0                 # Warm top edge T_b [degC]
+  bottom:
+    type: "dirichlet"
+    value: 20.0                 # Cold bottom edge T_b [degC]
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_C_asymmetric_bcs"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120

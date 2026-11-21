@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ import numpy as np
 
 from .config_loader import SimulationConfig
 from .heat_solver import SimulationResult
+from .mesh_study import MeshStudyReport
 
 
 def _resolve_result_root(config: SimulationConfig, base_dir: str | Path | None = None) -> Path:
@@ -66,6 +68,7 @@ def save_solution(
             "length_y_m": config.geometry.length_y,
         },
         "grid": {
+            "mesh_sensitivity": config.grid.sensitivity,
             "nx": config.grid.nx,
             "ny": config.grid.ny,
             "dx_m": result.dx,
@@ -134,3 +137,56 @@ def save_figure(
         pad_inches=0.2,
     )
     return fig_path
+
+
+def save_mesh_study_report(
+    report: MeshStudyReport,
+    config: SimulationConfig,
+    base_dir: str | Path | None = None,
+) -> Path | None:
+    """Save a mesh independence study table as CSV when saving is enabled.
+
+    Returns `None` and performs no disk writes when `config.output.save_results`
+    or `config.output.save_solution` is `False`.
+    """
+    if not config.output.save_results or not config.output.save_solution:
+        return None
+
+    solutions_dir = _resolve_result_root(config, base_dir=base_dir) / "solutions"
+    solutions_dir.mkdir(parents=True, exist_ok=True)
+
+    csv_path = solutions_dir / f"{report.config_name}_mesh_study.csv"
+    fieldnames = [
+        "sensitivity",
+        "nx",
+        "ny",
+        "n_nodes",
+        "dx",
+        "dy",
+        "h_max",
+        "T_center",
+        "T_mean",
+        "T_max",
+        "Q_right",
+        "q_mag_max",
+        "residual_rel",
+        "energy_balance",
+        "solve_time_ms",
+        "delta_T_center",
+        "delta_T_mean",
+        "delta_T_max",
+        "delta_Q_right",
+        "delta_max",
+        "err_ref_T_center",
+        "err_ref_T_mean",
+        "err_ref_T_max",
+        "err_ref_Q_right",
+        "err_ref_max",
+    ]
+    with csv_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        for entry in report.entries:
+            writer.writerow({name: getattr(entry, name) for name in fieldnames})
+
+    return csv_path

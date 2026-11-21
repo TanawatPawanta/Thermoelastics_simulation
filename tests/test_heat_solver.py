@@ -16,6 +16,7 @@ import nbformat
 import numpy as np
 
 from src import (
+    MESH_PRESET_ORDER,
     BoundaryCondition,
     BoundaryConditionsConfig,
     GeometryConfig,
@@ -27,15 +28,21 @@ from src import (
     VisualizationConfig,
     load_config,
     parse_config,
+    resolve_mesh_grid,
+    run_mesh_independence_study,
     save_figure,
+    save_mesh_study_report,
     save_solution,
     solve_steady_state_heat,
+    with_mesh_sensitivity,
     with_save_results,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CONFIG_PATH = REPO_ROOT / "configs" / "default.yaml"
+CONFIG_E_PATH = REPO_ROOT / "configs" / "config_E_mixed_bottom_flux.yaml"
+CONFIG_A_PATH = REPO_ROOT / "configs" / "config_A_1d_linear.yaml"
 NOTEBOOK_PATH = REPO_ROOT / "steady_state_heat_2d.ipynb"
+STUDY_NOTEBOOK_PATH = REPO_ROOT / "mesh_independence_study.ipynb"
 
 
 def _make_config(
@@ -76,13 +83,41 @@ def _make_config(
 
 class TestConfigLoader(unittest.TestCase):
     def test_load_default_yaml(self) -> None:
-        cfg = load_config(DEFAULT_CONFIG_PATH)
+        cfg = load_config(CONFIG_E_PATH)
         self.assertEqual(cfg.material.name, "Aluminum 6061")
         self.assertAlmostEqual(cfg.material.thermal_conductivity, 167.0)
-        self.assertEqual(cfg.grid.nx, 81)
-        self.assertEqual(cfg.grid.ny, 49)
+        self.assertEqual(cfg.grid.sensitivity, "fine")
+        self.assertEqual(cfg.grid.nx, 45)
+        self.assertEqual(cfg.grid.ny, 29)
         self.assertFalse(cfg.output.save_results)
         self.assertEqual(cfg.output.result_dir, "result")
+
+    def test_comsol_presets_strictly_increasing_odd_nodes(self) -> None:
+        geom = GeometryConfig(length_x=1.0, length_y=0.6)
+        prev_nodes = 0
+        for preset in MESH_PRESET_ORDER:
+            grid = resolve_mesh_grid(preset, geom)
+            self.assertEqual(grid.sensitivity, preset)
+            self.assertEqual(grid.nx % 2, 1)
+            self.assertEqual(grid.ny % 2, 1)
+            n_nodes = grid.nx * grid.ny
+            self.assertGreater(n_nodes, prev_nodes)
+            prev_nodes = n_nodes
+
+    def test_reject_invalid_mesh_sensitivity(self) -> None:
+        geom = GeometryConfig(length_x=1.0, length_y=0.6)
+        with self.assertRaises(ValueError):
+            resolve_mesh_grid("ultra_mega_fine", geom)
+        with self.assertRaises(ValueError):
+            resolve_mesh_grid("custom", geom, nx=2, ny=10)
+
+    def test_with_mesh_sensitivity_override(self) -> None:
+        cfg = load_config(CONFIG_E_PATH)
+        coarse_cfg = with_mesh_sensitivity(cfg, "coarse")
+        self.assertEqual(coarse_cfg.grid.sensitivity, "coarse")
+        self.assertEqual(coarse_cfg.grid.nx, 19)
+        self.assertEqual(coarse_cfg.grid.ny, 13)
+        self.assertEqual(cfg.grid.sensitivity, "fine")
 
     def test_reject_all_neumann(self) -> None:
         raw = {
@@ -135,7 +170,7 @@ class TestConfigLoader(unittest.TestCase):
             parse_config(base)
 
     def test_with_save_results_override(self) -> None:
-        cfg = load_config(DEFAULT_CONFIG_PATH)
+        cfg = load_config(CONFIG_E_PATH)
         self.assertFalse(cfg.output.save_results)
         cfg_on = with_save_results(cfg, True)
         self.assertTrue(cfg_on.output.save_results)
@@ -250,12 +285,53 @@ class TestHeatSolverPhysics(unittest.TestCase):
         self.assertLess(errors[-1], 2e-4)
 
     def test_default_config_energy_conservation_and_residual(self) -> None:
-        cfg = load_config(DEFAULT_CONFIG_PATH)
+        cfg = load_config(CONFIG_E_PATH)
         res = solve_steady_state_heat(cfg)
         self.assertLess(res.residual_rel, 1e-12)
         # Bottom edge injects 5000 W/m^2 * 1.0 m = 5000 W/m; net boundary balance should be small
         q_scale = max(abs(cfg.boundary_conditions.bottom.value * cfg.geometry.length_x), 1.0)
-        self.assertLess(abs(res.energy_balance) / q_scale, 0.03)
+        self.assertLess(abs(res.energy_balance) / q_scale, 0.05)
+
+
+class TestMeshIndependenceStudy(unittest.TestCase):
+    def test_all_five_configs_load(self) -> None:
+        expected = [
+            "config_A_1d_linear.yaml",
+            "config_B_uniform_source.yaml",
+            "config_C_asymmetric_bcs.yaml",
+            "config_D_high_flux_cooling.yaml",
+            "config_E_mixed_bottom_flux.yaml",
+        ]
+        for fname in expected:
+            cfg = load_config(REPO_ROOT / "configs" / fname)
+            self.assertIn(cfg.grid.sensitivity, MESH_PRESET_ORDER)
+
+    def test_study_config_A_is_exact_linear(self) -> None:
+        cfg = load_config(CONFIG_A_PATH)
+        report = run_mesh_independence_study(cfg, tolerance_pct=0.1)
+        self.assertEqual(len(report.entries), len(MESH_PRESET_ORDER))
+        self.assertTrue(report.is_exact_linear)
+        self.assertEqual(report.independent_preset, "extremely_coarse")
+
+    def test_study_default_config_converges(self) -> None:
+        cfg = load_config(CONFIG_E_PATH)
+        report = run_mesh_independence_study(cfg, tolerance_pct=0.5)
+        self.assertFalse(report.is_exact_linear)
+        self.assertIsNotNone(report.independent_preset)
+        # Error vs finest reference should decrease from extremely_coarse to extra_fine
+        self.assertGreater(report.entries[0].err_ref_max, report.entries[-2].err_ref_max)
+
+    def test_save_mesh_study_report_respects_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg = _make_config(save_results=False, result_dir=tmpdir, run_name="study_test")
+            rep = run_mesh_independence_study(cfg, presets=("coarse", "normal"))
+            self.assertIsNone(save_mesh_study_report(rep, cfg))
+
+            cfg_on = with_save_results(cfg, True)
+            csv_path = save_mesh_study_report(rep, cfg_on)
+            self.assertIsNotNone(csv_path)
+            assert csv_path is not None
+            self.assertTrue(csv_path.is_file())
 
 
 class TestOutputSavingFlag(unittest.TestCase):
@@ -323,6 +399,32 @@ class TestNotebookExecution(unittest.TestCase):
                         plt.close("all")
 
         # Verify default config has save_results=False so no artifacts were dumped into result/
+        solutions_files = [
+            p for p in (REPO_ROOT / "result" / "solutions").iterdir() if p.name != ".gitkeep"
+        ]
+        figures_files = [
+            p for p in (REPO_ROOT / "result" / "figures").iterdir() if p.name != ".gitkeep"
+        ]
+        self.assertEqual(solutions_files, [])
+        self.assertEqual(figures_files, [])
+
+    def test_mesh_study_notebook_valid_and_executes(self) -> None:
+        nb = nbformat.read(STUDY_NOTEBOOK_PATH, as_version=4)
+        nbformat.validate(nb)
+
+        namespace: dict[str, object] = {}
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="FigureCanvasAgg is non-interactive")
+            for idx, cell in enumerate(nb.cells):
+                if cell.cell_type == "code":
+                    try:
+                        exec(
+                            compile(cell.source, f"{STUDY_NOTEBOOK_PATH.name}#cell-{idx}", "exec"),
+                            namespace,
+                        )
+                    finally:
+                        plt.close("all")
+
         solutions_files = [
             p for p in (REPO_ROOT / "result" / "solutions").iterdir() if p.name != ".gitkeep"
         ]

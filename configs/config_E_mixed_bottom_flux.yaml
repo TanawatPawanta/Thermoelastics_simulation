@@ -23,9 +23,14 @@ geometry:
   length_x: 1.0                 # Lx [m]
   length_y: 0.6                 # Ly [m]
 
-grid:
-  nx: 81                        # Number of grid nodes along x (integer >= 3)
-  ny: 49                        # Number of grid nodes along y (integer >= 3)
+mesh:
+  # COMSOL-style mesh sensitivity presets (coarsest -> finest):
+  #   extremely_coarse | extra_coarse | coarser | coarse |
+  #   normal | fine | finer | extra_fine | extremely_fine | custom
+  sensitivity: "fine"
+  # Optional explicit node counts (used only when sensitivity == "custom"):
+  # nx: 81
+  # ny: 49
 
 heat_source:
   uniform_q: 0.0                # Uniform internal volumetric heat generation Q0 [W/m^3]
@@ -54,7 +59,7 @@ boundary_conditions:
 output:
   save_results: false           # Master flag: true = save outputs, false = display only (no disk writes)
   result_dir: "result"          # Root folder containing solutions/ and figures/
-  run_name: "default"           # Filename prefix for saved solution and figure files
+  run_name: "config_E_mixed_bottom_flux"  # Filename prefix for saved solution and figure files
   save_solution: true           # Save .npz arrays + .json summary when save_results is true
   save_figures: true            # Save .png figures when save_results is true
 
