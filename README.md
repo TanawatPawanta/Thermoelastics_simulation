@@ -6,42 +6,52 @@ A modular Python simulation and visualization toolkit for the **2D steady-state 
 
 ## Governing Equations
 
-Consider a 2D rectangular plate $\Omega = [0, L_x] \times [0, L_y]$, where $x, y$ are the horizontal and vertical spatial coordinates [$\text{m}$], and $L_x, L_y$ are the plate width and height [$\text{m}$].
+Consider a 2D rectangular plate $\Omega = [0, L_x] \times [0, L_y]$, where $x, y$ are the horizontal and vertical spatial coordinates [m], and $L_x, L_y$ are the plate width and height [m].
 
 For a homogeneous isotropic material, steady-state heat conduction is governed by:
 
-$$-k \left( \frac{\partial^2 T}{\partial x^2} + \frac{\partial^2 T}{\partial y^2} \right) = Q(x, y) \tag{1}$$
+$$
+-k \left( \frac{\partial^2 T}{\partial x^2} + \frac{\partial^2 T}{\partial y^2} \right) = Q(x, y) \qquad (1)
+$$
 
 where:
-- $T = T(x, y)$ is the steady-state temperature field [$^\circ\text{C}$ or $\text{K}$],
-- $k > 0$ is the material thermal conductivity [$\text{W/(m}\cdot\text{K)}$],
-- $Q(x, y)$ is the internal volumetric heat generation rate [$\text{W/m}^3$].
+- $T = T(x, y)$ is the steady-state temperature field [°C or K],
+- $k > 0$ is the material thermal conductivity [W/(m·K)],
+- $Q(x, y)$ is the internal volumetric heat generation rate [W/m³].
 
 By Fourier's law, the conductive heat flux vector field is:
 
-$$\mathbf{q} = -k \nabla T = \left( q_x,\; q_y \right) = \left( -k \frac{\partial T}{\partial x},\; -k \frac{\partial T}{\partial y} \right) \tag{2}$$
+$$
+\mathbf{q} = -k \nabla T = \left( q_x,\; q_y \right) = \left( -k \frac{\partial T}{\partial x},\; -k \frac{\partial T}{\partial y} \right) \qquad (2)
+$$
 
-where $\mathbf{q} = (q_x, q_y)$ is the conductive heat flux vector [$\text{W/m}^2$] and $\nabla T = (\partial T / \partial x,\, \partial T / \partial y)$ is the temperature gradient [$\text{K/m}$].
+where $\mathbf{q} = (q_x, q_y)$ is the conductive heat flux vector [W/m²] and $\nabla T = (\partial T / \partial x,\, \partial T / \partial y)$ is the temperature gradient [K/m].
 
 Each boundary edge (`left`, `right`, `top`, `bottom`) independently supports:
 
 - **Dirichlet** (fixed temperature):
 
-$$T = T_b \tag{3.a}$$
+$$
+T = T_b \qquad (3.\text{a})
+$$
 
 - **Neumann** (prescribed inward heat flux):
 
-$$k \frac{\partial T}{\partial n_{\text{out}}} = -\mathbf{q} \cdot \mathbf{n}_{\text{out}} = q_{\text{in}} \tag{3.b}$$
+$$
+k \frac{\partial T}{\partial n_{\text{out}}} = -\mathbf{q} \cdot \mathbf{n}_{\text{out}} = q_{\text{in}} \qquad (3.\text{b})
+$$
 
 where:
-- $T_b$ is the prescribed boundary temperature [$^\circ\text{C}$ or $\text{K}$],
+- $T_b$ is the prescribed boundary temperature [°C or K],
 - $\mathbf{n}_{\text{out}}$ is the outward unit normal vector on the edge [dimensionless],
-- $\partial T / \partial n_{\text{out}} = \nabla T \cdot \mathbf{n}_{\text{out}}$ is the outward normal temperature derivative [$\text{K/m}$],
-- $q_{\text{in}}$ is the prescribed inward heat flux [$\text{W/m}^2$] ($q_{\text{in}} = 0$ represents an insulated/adiabatic edge; $q_{\text{in}} > 0$ represents heat entering the plate).
+- $\partial T / \partial n_{\text{out}} = \nabla T \cdot \mathbf{n}_{\text{out}}$ is the outward normal temperature derivative [K/m],
+- $q_{\text{in}}$ is the prescribed inward heat flux [W/m²] ($q_{\text{in}} = 0$ represents an insulated/adiabatic edge; $q_{\text{in}} > 0$ represents heat entering the plate).
 
-At least one edge must use a Dirichlet boundary condition (Eq. (3.a)) so the steady-state temperature solution is unique. Eq. (1) and Eqs. (3.a)–(3.b) are discretized on a uniform $N_x \times N_y$ grid using second-order central finite differences with ghost-node elimination on Neumann edges and corners, then solved directly via `scipy.sparse.linalg.spsolve`:
+At least one edge must use a Dirichlet boundary condition (Eq. (3.a)) so the steady-state temperature solution is unique. Eq. (1) and Eqs. (3.a)–(3.b) are discretized on a uniform $N_x \times N_y$ grid (where $N_x, N_y$ are the grid node counts along $x$ and $y$) using second-order central finite differences with ghost-node elimination on Neumann edges and corners, then solved directly via `scipy.sparse.linalg.spsolve`:
 
-$$A \mathbf{t} = \mathbf{b} \tag{4}$$
+$$
+A \mathbf{t} = \mathbf{b} \qquad (4)
+$$
 
 where $A$ is the sparse conduction matrix, $\mathbf{t}$ is the vector of nodal temperatures, and $\mathbf{b}$ is the right-hand-side load vector.
 
