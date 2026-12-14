@@ -40,27 +40,27 @@ where $u(x)$ is axial displacement [m] and $F_x(x)$ is the internal axial force 
 With 2D displacement $\mathbf{u} = (u_x, u_z)$ [m], small-strain kinematics ($\varepsilon_{xx} = \partial u_x / \partial x$, $\varepsilon_{zz} = \partial u_z / \partial z$, $\gamma_{xz} = \partial u_x / \partial z + \partial u_z / \partial x$), and temperature rise $\Delta T(x, z) = T(x, z) - T_{\text{ref}}$ [K] ($\Delta T = 0$ for purely mechanical problems), the Duhamel–Neumann stresses [Pa] are given by Eqs. (4.a)–(4.c):
 
 $$
-\sigma_{xx} = (\lambda_m^* + 2\mu_m)\,\varepsilon_{xx} + \lambda_m^*\,\varepsilon_{zz} - \beta_m^*\,\Delta T \qquad (4.\text{a})
+\sigma_{xx} = (\lambda_m^{\ast} + 2\mu_m)\,\varepsilon_{xx} + \lambda_m^{\ast}\,\varepsilon_{zz} - \beta_m^{\ast}\,\Delta T \qquad (4.\text{a})
 $$
 
 $$
-\sigma_{zz} = \lambda_m^*\,\varepsilon_{xx} + (\lambda_m^* + 2\mu_m)\,\varepsilon_{zz} - \beta_m^*\,\Delta T \qquad (4.\text{b})
+\sigma_{zz} = \lambda_m^{\ast}\,\varepsilon_{xx} + (\lambda_m^{\ast} + 2\mu_m)\,\varepsilon_{zz} - \beta_m^{\ast}\,\Delta T \qquad (4.\text{b})
 $$
 
 $$
 \tau_{xz} = \mu_m\,\gamma_{xz} \qquad (4.\text{c})
 $$
 
-where $\mu_m = \frac{E_m}{2(1+\nu_m)}$ is shear modulus [Pa], and $\lambda_m^*$ [Pa] and $\beta_m^*$ [Pa/K] are the effective Lamé and thermal-stress moduli for `plane_stress` ($\lambda_m^* = \frac{E_m\nu_m}{1-\nu_m^2}$, $\beta_m^* = \frac{E_m\alpha_m}{1-\nu_m}$) or `plane_strain` ($\lambda_m^* = \frac{E_m\nu_m}{(1+\nu_m)(1-2\nu_m)}$, $\beta_m^* = \frac{E_m\alpha_m}{1-2\nu_m}$), computed from Young's modulus $E_m$ [Pa], Poisson's ratio $\nu_m$ [dimensionless], and thermal expansion coefficient $\alpha_m$ [1/K].
+where $\mu_m = \frac{E_m}{2(1+\nu_m)}$ is shear modulus [Pa], and $\lambda_m^{\ast}$ [Pa] and $\beta_m^{\ast}$ [Pa/K] are the effective Lamé and thermal-stress moduli for `plane_stress` ($\lambda_m^{\ast} = \frac{E_m\nu_m}{1-\nu_m^2}$, $\beta_m^{\ast} = \frac{E_m\alpha_m}{1-\nu_m}$) or `plane_strain` ($\lambda_m^{\ast} = \frac{E_m\nu_m}{(1+\nu_m)(1-2\nu_m)}$, $\beta_m^{\ast} = \frac{E_m\alpha_m}{1-2\nu_m}$), computed from Young's modulus $E_m$ [Pa], Poisson's ratio $\nu_m$ [dimensionless], and thermal expansion coefficient $\alpha_m$ [1/K].
 
 Inside each homogeneous layer $m$, static equilibrium yields the coupled 2D Navier–Cauchy PDEs, Eqs. (5.a)–(5.b):
 
 $$
--(\lambda_m^* + 2\mu_m)\frac{\partial^2 u_x}{\partial x^2} - \mu_m\frac{\partial^2 u_x}{\partial z^2} - (\lambda_m^* + \mu_m)\frac{\partial^2 u_z}{\partial x \partial z} = b_x - \beta_m^*\frac{\partial T}{\partial x} \qquad (5.\text{a})
+-(\lambda_m^{\ast} + 2\mu_m)\frac{\partial^2 u_x}{\partial x^2} - \mu_m\frac{\partial^2 u_x}{\partial z^2} - (\lambda_m^{\ast} + \mu_m)\frac{\partial^2 u_z}{\partial x \partial z} = b_x - \beta_m^{\ast}\frac{\partial T}{\partial x} \qquad (5.\text{a})
 $$
 
 $$
--\mu_m\frac{\partial^2 u_z}{\partial x^2} - (\lambda_m^* + 2\mu_m)\frac{\partial^2 u_z}{\partial z^2} - (\lambda_m^* + \mu_m)\frac{\partial^2 u_x}{\partial x \partial z} = b_z - \beta_m^*\frac{\partial T}{\partial z} \qquad (5.\text{b})
+-\mu_m\frac{\partial^2 u_z}{\partial x^2} - (\lambda_m^{\ast} + 2\mu_m)\frac{\partial^2 u_z}{\partial z^2} - (\lambda_m^{\ast} + \mu_m)\frac{\partial^2 u_x}{\partial x \partial z} = b_z - \beta_m^{\ast}\frac{\partial T}{\partial z} \qquad (5.\text{b})
 $$
 
 where $b_x, b_z$ are volumetric body forces [N/m³]. Discretized with a 9-point 2nd-order FDM interior stencil, 3-point one-sided traction boundaries (supporting uniform axial tension $t_x = F_x / (L_z t)$ and parabolic Timoshenko shear $t_z(z) = \frac{3 F_z}{2 L_z t}[1 - (2z/L_z - 1)^2]$), and 2nd-order traction continuity across internal multi-material interfaces.
