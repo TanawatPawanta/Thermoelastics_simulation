@@ -1,0 +1,45 @@
+# 2D Simulation Config: 1023 Carbon Steel Sheet (SS) — Cantilever Bending (Fz = -25 N)
+#
+# References configs/materials/mat_1023_carbon_steel.yaml for material properties and geometry.
+# 2D domain: XZ plane [0, Lx] x [0, Lz] = [0, 0.50] x [0, 0.05] m, out-of-plane thickness t = 0.01 m.
+# Boundary conditions: fixed left edge (x = 0), free top/bottom edges, Fz = -25 N downward at right end.
+
+material: mat_1023_carbon_steel
+
+mechanics:
+  model: "plane_stress"           # "plane_stress" (thin plate) or "plane_strain" (thick body)
+
+mesh:
+  dx: 0.005                       # Axial grid spacing [m] (101 nodes along Lx = 0.50 m)
+  dz: 0.0025                      # Transverse grid spacing [m] (21 nodes along Lz = 0.05 m)
+
+loads:
+  body_force_x: 0.0               # Volumetric body force bx [N/m^3]
+  body_force_z: 0.0               # Volumetric body force bz [N/m^3]
+
+boundary_conditions:
+  left:
+    type: "fixed"                 # Fixed-1: ux = 0, uz = 0
+  right:
+    type: "traction"              # External resultant force on right edge (x = Lx)
+    Fx: 0.0                       # Total axial force [N]
+    Fz: -25.0                     # Total transverse shear force [N] (downward bending load)
+  top:
+    type: "free"                  # sigma_zz = 0, tau_xz = 0
+  bottom:
+    type: "free"                  # sigma_zz = 0, tau_xz = 0
+
+validation:
+  probe_edge: "bottom"            # Compression edge z = 0 (matches SW Z = +25 mm in Top Plane)
+  displacement_field: "ux"        # Carbon_Displacement_Fz.csv exports UX [mm]
+  stress_field: "sigma_xx"        # Carbon_Stress_Fz.csv exports SX [N/m^2]
+  strain_field: "eps_xx"          # Carbon_Strain_Fz.csv exports EPSX [-] at element centroids
+  sw_z_target_mm: 25.0            # Filter bottom compression edge (Z = +25 mm) from full-face CSV
+  solidworks_displacement_csv: "result/SW/Carbon_Displacement_Fz.csv"
+  solidworks_stress_csv: "result/SW/Carbon_Stress_Fz.csv"
+  solidworks_strain_csv: "result/SW/Carbon_Strain_Fz.csv"
+
+visualization:
+  colormap: "jet"
+  deformation_scale: 400.0        # Visual magnification for ~48.6 um cantilever tip deflection
+  figure_dpi: 120

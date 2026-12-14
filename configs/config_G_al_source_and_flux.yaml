@@ -1,0 +1,47 @@
+# Config G (Experiment Set 2, Setup 2) — Uniform Source + Mixed Heating/Cooling on Aluminum 6061 (XZ Plane)
+# Same material (Aluminum 6061) and geometry (1.0 m x 0.6 m) as Configs F and H, with internal
+# heat generation Q0 = 150,000 W/m^3, bottom heating (+12,000 W/m^2), and right cooling (-8,000 W/m^2).
+
+material: mat_aluminum_6061
+
+geometry:
+  length_x: 1.0                 # Lx [m]
+  length_z: 0.6                 # Lz [m]
+
+mesh:
+  dx: 0.02
+  dz: 0.02
+
+heat_source:
+  uniform_q: 150000.0           # Uniform volumetric source Q0 [W/m^3]
+  gaussian_sources: []
+
+boundary_conditions:
+  left:
+    type: "dirichlet"
+    value: 40.0                 # Fixed left sink [degC]
+  right:
+    type: "neumann"
+    value: -8000.0              # Outward cooling heat flux [W/m^2]
+  top:
+    type: "dirichlet"
+    value: 40.0                 # Fixed top sink [degC]
+  bottom:
+    type: "neumann"
+    value: 12000.0              # Inward bottom heating heat flux [W/m^2]
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_G_al_source_and_flux"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: null
+  cross_section_z: null

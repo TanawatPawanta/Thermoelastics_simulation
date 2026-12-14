@@ -1,0 +1,76 @@
+# Config J — 3-Plate Vertically Stacked Multi-Material Composite with Per-Layer Side BCs & Hotspot
+#
+# Three plates connected vertically along +z with perfect thermal contact at z = 0.20 m & z = 0.40 m:
+#   - Plate 1 (bottom, z in [0.00, 0.20] m): Copper C110         (k1 = 401.0 W/(m*K), left = 140 degC)
+#   - Plate 2 (middle, z in [0.20, 0.40] m): Stainless Steel 304 (k2 =  16.2 W/(m*K), insulated sides)
+#   - Plate 3 (top,    z in [0.40, 0.60] m): Aluminum 6061       (k3 = 167.0 W/(m*K), right = 25 degC)
+# Heated bottom (+8000 W/m^2), cooled top (25 degC), plus a localized Gaussian hotspot in Plate 2.
+
+geometry:
+  length_x: 1.0                 # Shared horizontal width Lx [m]
+
+plates:                         # Ordered bottom (z = 0) -> top (z = Lz)
+  - name: "Bottom Copper Plate"
+    length_z: 0.20              # H1 [m], z in [0.00, 0.20] m
+    material: mat_copper_c110
+    uniform_q: 0.0
+    boundary_conditions:        # Optional per-plate left/right BC overrides
+      left:
+        type: "dirichlet"
+        value: 140.0
+
+  - name: "Middle Steel Barrier"
+    length_z: 0.20              # H2 [m], z in [0.20, 0.40] m
+    material: mat_stainless_steel_304
+    uniform_q: 0.0
+
+  - name: "Top Aluminum Plate"
+    length_z: 0.20              # H3 [m], z in [0.40, 0.60] m
+    material: mat_aluminum_6061
+    uniform_q: 0.0
+    boundary_conditions:
+      right:
+        type: "dirichlet"
+        value: 25.0
+
+mesh:
+  dx: 0.02                      # Target horizontal cell spacing [m]
+  dz: 0.02                      # Target vertical cell spacing [m]
+
+heat_source:
+  uniform_q: 0.0
+  gaussian_sources:
+    - x0: 0.50                  # Center x-coordinate [m]
+      z0: 0.30                  # Center z-coordinate inside middle barrier [m]
+      amplitude: 1500000.0      # Peak volumetric heat generation [W/m^3]
+      sigma: 0.05               # Gaussian spread radius [m]
+
+boundary_conditions:            # Global defaults (top/bottom = outer caps; left/right = fallback)
+  left:
+    type: "neumann"
+    value: 0.0
+  right:
+    type: "neumann"
+    value: 0.0
+  top:
+    type: "dirichlet"
+    value: 25.0
+  bottom:
+    type: "neumann"
+    value: 8000.0
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_J_multimaterial_3plates"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: [0.25, 0.50, 0.75]
+  cross_section_z: [0.10, 0.30, 0.50]

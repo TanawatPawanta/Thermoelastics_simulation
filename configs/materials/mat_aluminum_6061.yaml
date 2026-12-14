@@ -1,0 +1,11 @@
+# Material Config: Aluminum 6061
+
+material:
+  name: "Aluminum 6061"
+  category: "Aluminium Alloys"
+  thermal_conductivity: 167.0     # k [W/(m*K)]
+  density: 2700.0                 # rho [kg/m^3]
+  specific_heat: 896.0            # cp [J/(kg*K)]
+  youngs_modulus: 68.9e+9         # E [Pa]
+  poissons_ratio: 0.33            # nu [-]
+  thermal_expansion: 23.1e-6      # alpha [1/K]

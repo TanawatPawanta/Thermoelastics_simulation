@@ -1,0 +1,60 @@
+# Config I — 2-Plate Vertically Stacked Multi-Material Composite (Copper C110 + Stainless Steel 304)
+#
+# Plates are connected vertically along +z with perfect thermal contact at z = 0.30 m:
+#   - Plate 1 (bottom, z in [0.00, 0.30] m): Copper C110         (k1 = 401.0 W/(m*K))
+#   - Plate 2 (top,    z in [0.30, 0.60] m): Stainless Steel 304 (k2 =  16.2 W/(m*K))
+# Bottom fixed at 120 degC, top fixed at 20 degC, left & right insulated -> exact piecewise-linear
+# 1D series conduction with a sharp slope kink at the z = 0.30 m interface.
+
+geometry:
+  length_x: 1.0                 # Shared horizontal width Lx [m]
+  # length_z is automatically summed from plate thicknesses (0.60 m)
+
+plates:                         # Ordered bottom (z = 0) -> top (z = Lz)
+  - name: "Bottom Plate (Copper C110)"
+    length_z: 0.30              # H1 [m], z in [0.00, 0.30] m
+    material: mat_copper_c110
+    uniform_q: 0.0
+
+  - name: "Top Plate (Stainless Steel 304)"
+    length_z: 0.30              # H2 [m], z in [0.30, 0.60] m
+    material: mat_stainless_steel_304
+    uniform_q: 0.0
+
+mesh:
+  dx: 0.02                      # Target horizontal cell spacing [m]
+  dz: 0.02                      # Target vertical cell spacing [m]
+
+heat_source:
+  uniform_q: 0.0
+  gaussian_sources: []
+
+boundary_conditions:
+  left:
+    type: "neumann"
+    value: 0.0                  # Insulated left edge [W/m^2]
+  right:
+    type: "neumann"
+    value: 0.0                  # Insulated right edge [W/m^2]
+  top:
+    type: "dirichlet"
+    value: 20.0                 # Cold top face (z = Lz) [degC]
+  bottom:
+    type: "dirichlet"
+    value: 120.0                # Hot bottom face (z = 0) [degC]
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_I_multimaterial_2plates"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: [0.50]               # Vertical slice at plate center [m]
+  cross_section_z: [0.15, 0.30, 0.45]   # Bottom mid, interface, and top mid [m]

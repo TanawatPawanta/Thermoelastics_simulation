@@ -1,0 +1,19 @@
+# Material Config: 1060 Alloy (SolidWorks Aluminium Alloys library)
+
+material:
+  name: "1060 Alloy"
+  category: "Aluminium Alloys"
+  youngs_modulus: 6.9e+10         # E [Pa]
+  poissons_ratio: 0.33            # nu [-]
+  shear_modulus: 2.7e+10          # G [Pa]
+  density: 2700.0                 # rho [kg/m^3]
+  tensile_strength: 68935600.0    # sigma_u [Pa]
+  yield_strength: 27574200.0      # sigma_y [Pa]
+  thermal_expansion: 2.4e-5       # alpha [1/K]
+  thermal_conductivity: 200.0     # k [W/(m*K)]
+  specific_heat: 900.0            # cp [J/(kg*K)]
+
+geometry:
+  length_x: 0.50                  # L [m]
+  width_y: 0.05                   # w [m]
+  thickness_z: 0.01               # t [m]

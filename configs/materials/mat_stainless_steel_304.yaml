@@ -1,0 +1,11 @@
+# Material Config: Stainless Steel 304
+
+material:
+  name: "Stainless Steel 304"
+  category: "Steel"
+  thermal_conductivity: 16.2      # k [W/(m*K)]
+  density: 8000.0                 # rho [kg/m^3]
+  specific_heat: 500.0            # cp [J/(kg*K)]
+  youngs_modulus: 193.0e+9        # E [Pa]
+  poissons_ratio: 0.29            # nu [-]
+  thermal_expansion: 17.3e-6      # alpha [1/K]

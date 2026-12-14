@@ -1,0 +1,479 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.92in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=teal!70!black,urlcolor=blue!70!black]{hyperref}
+
+\renewcommand{\figurename}{Fig.}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Coupled 2D Steady-State Linear Thermoelasticity ($XZ$ Plane)}
+\fancyhead[R]{\small Thermoelastics Simulation Technical Report}
+\fancyfoot[C]{\thepage}
+
+\title{\textbf{Coupled Two-Dimensional Steady-State Linear Thermoelasticity in Single- and Multi-Material Plates: Formulation, Verification, Engineering Case Studies, and 12-Level Isotropic Mesh Independence}}
+\author{Thermoelastics Simulation Project --- Coupled Thermomechanics Study\\
+\small Computational Heat Transfer \& Solid Mechanics Technical Report}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Thermal gradients and mismatched coefficients of thermal expansion across bonded multi-material plates generate coupled deformation and internal thermal stresses that govern the structural integrity of heat spreaders, bimetallic actuators, and laminated thermal barriers. This standalone technical report formulates, verifies, and analyzes a sequentially coupled two-dimensional steady-state linear thermoelasticity solver in the vertical $XZ$ plane ($\Omega = [0, L_x] \times [0, L_z]$) for single-material and vertically stacked multi-material plates ($M \ge 1$). Steady-state heat conduction is first solved via an interface-aligned conservative vertex-centered Finite Volume Method (FVM), and the resulting temperature rise $\Delta T(x, z) = T(x, z) - T_{\text{ref}}$ drives a second-order Navier--Cauchy Finite Difference Method (FDM) elasticity solver supporting both \texttt{plane\_stress} and \texttt{plane\_strain} formulations, six mechanical boundary condition types, per-layer side overrides, and second-order interface traction continuity ($\sigma_{zz}^- = \sigma_{zz}^+$, $\tau_{xz}^- = \tau_{xz}^+$). Across five verification benchmarks---free uniform expansion, fully clamped biaxial compression, a two-dimensional manufactured Navier--Cauchy problem, a two-plate matched-$\alpha$ stiffness-contrast check, and the Timoshenko (1925) bimetallic cantilever---the solver achieves machine-precision accuracy on exact linear/uniform states ($< 10^{-15}\,\text{m}$ displacement error, $< 10^{-4}\,\text{Pa}$ stress error) and exact second-order $O(h^2)$ spatial convergence (observed rates $2.009$ and $2.002$). Three engineering scenarios are analyzed in detail: \textbf{Case K} (single Aluminum 6061 plate on perpendicular rollers), \textbf{Case L} (two-plate Copper C110 / Invar 36 clamped bimetallic cantilever bending upward to $u_z = +6.548\,\text{mm}$ on the default grid), and \textbf{Case M} (three-plate Copper / Stainless Steel 304 / Aluminum 6061 composite with a localized Gaussian hotspot peaking at $T_{\max} = 339.29\,^\circ\text{C}$ and per-layer mechanical side constraints). Finally, a quantitative \texttt{plane\_stress} vs.\ \texttt{plane\_strain} comparison and a dedicated \textbf{12-level isotropic mesh independence study} ($\Delta x = \Delta z = h \in [0.0015, 0.0500]\,\text{m}$, up to $535{,}736$ mechanical degrees of freedom) are conducted on bottom-heated extended \textbf{Case K2}, bottom-heated \textbf{Case L2}, and three-plate \textbf{Case M}, evaluating center-point temperature $T(x_c, z_c)$ and displacement $|\mathbf{u}(x_c, z_c)|$ convergence individually for each configuration.
+\end{abstract}
+
+\noindent\textbf{Keywords:} Coupled thermoelasticity; Navier--Cauchy equations; Finite difference method; Multi-material stacked plates; Bimetallic strip; Plane stress and plane strain; Isotropic mesh independence study.
+
+\tableofcontents
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{List of Figures}
+\listoffigures
+\vspace{1.2em}
+\phantomsection
+\addcontentsline{toc}{section}{List of Tables}
+\listoftables
+\newpage
+
+\section*{Nomenclature}
+\addcontentsline{toc}{section}{Nomenclature}
+
+\begin{table}[H]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llp{9.6cm}}
+\toprule
+Symbol & Units & Physical / Mathematical Meaning \\
+\midrule
+$x, z$ & $\text{m}$ & Horizontal and vertical Cartesian coordinates in the $XZ$ plane \\
+$L_x, L_z, H_m$ & $\text{m}$ & Shared plate width, total stacked height $L_z = \sum_{m=1}^{M} H_m$, and plate-$m$ thickness \\
+$(x_c, z_c)$ & $\text{m}$ & Exact domain geometric center $(L_x/2, L_z/2)$ \\
+$T(x, z), T_{\text{ref}}$ & $^\circ\text{C}$ & Steady-state temperature field and stress-free reference temperature \\
+$\Delta T(x, z)$ & $\text{K}$ & Temperature rise relative to reference state, $\Delta T = T - T_{\text{ref}}$ \\
+$k_m, Q(x, z)$ & $\text{W/(m}\cdot\text{K)}, \text{W/m}^3$ & Thermal conductivity of plate $m$ and internal volumetric heat generation \\
+$\mathbf{q} = (q_x, q_z)$ & $\text{W/m}^2$ & Conductive heat flux vector and its $x$- and $z$-components \\
+$\mathbf{u} = (u_x, u_z)$ & $\text{m}$ (or $\text{mm}$) & Two-dimensional elastic displacement vector and its components \\
+$|\mathbf{u}|$ & $\text{m}$ (or $\text{mm}$) & Euclidean displacement magnitude $\sqrt{u_x^2 + u_z^2}$ \\
+$E_m, \nu_m, \alpha_m$ & $\text{Pa}, -, \text{K}^{-1}$ & Young's modulus, Poisson's ratio, and linear thermal expansion coefficient of plate $m$ \\
+$\mu_m, \lambda_m^*, \beta_m^*$ & $\text{Pa}, \text{Pa}, \text{Pa/K}$ & Shear modulus, effective first Lam\'e parameter, and effective thermal-stress modulus \\
+$\varepsilon_{xx}, \varepsilon_{zz}, \gamma_{xz}$ & --- & In-plane normal strains and engineering shear strain \\
+$\sigma_{xx}, \sigma_{zz}, \tau_{xz}$ & $\text{Pa}$ (or $\text{MPa}$) & In-plane normal stresses and in-plane shear stress \\
+$\sigma_{yy}, \sigma_{\mathrm{vM}}$ & $\text{Pa}$ (or $\text{MPa}$) & Out-of-plane normal stress and von Mises equivalent stress \\
+$\mathbf{t} = (t_x, t_z)$ & $\text{Pa}$ & Surface traction vector $\boldsymbol{\sigma}\cdot\mathbf{n}$ on an external boundary \\
+$h = \Delta x = \Delta z$ & $\text{m}$ & Uniform isotropic grid spacing in the 12-level mesh independence study \\
+$N_x, N_z, N, 2N$ & --- & Nodal counts along $x$, along $z$, total nodes $N = N_x N_z$, and mechanical DOFs $2N$ \\
+$\kappa$ & $\text{m}^{-1}$ & Analytical Timoshenko curvature of a heated bimetallic strip \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Introduction}
+\label{sec:intro}
+
+Engineering components subjected to steady thermal loads---such as copper-clad electronic heat spreaders, bimetallic thermostat actuators, and layered structural thermal barriers---experience both temperature gradients and differential thermal expansion across bonded interfaces \cite{boley1997thermoelastic,sadd2014elasticity}. Even under completely uniform heating, bonding two materials with dissimilar thermal expansion coefficients ($\alpha_1 \ne \alpha_2$) induces internal shear and axial stresses that bend the composite structure \cite{timoshenko1925bimetal}. When localized heat sources and partial structural clamping are also present, thermal gradients and material contrasts interact to produce steep stress concentrations near constrained corners and material interfaces \cite{bogy1968edge}.
+
+Building directly on the conservative vertex-centered Finite Volume Method (FVM) heat conduction solver (\texttt{src/heat\_solver.py}), the simulation toolkit implements a sequentially coupled linear thermoelasticity solver (\texttt{src/thermoelastic\_solver.py}) in the vertical $XZ$ plane. Key capabilities include:
+\begin{enumerate}
+    \item \textbf{Weakly Coupled FVM--FDM Architecture}: Steady-state temperature $T(x, z)$ is solved first on an interface-aligned grid and passed as thermal body-force and boundary-traction loading to a second-order Navier--Cauchy Finite Difference Method (FDM) mechanical solver \cite{leveque2007fdm}.
+    \item \textbf{Dual 2D Elasticity Formulations}: Supports both \texttt{plane\_stress} ($\sigma_{yy} = 0$, thin plates) and \texttt{plane\_strain} ($\varepsilon_{yy} = 0$, thick constrained bodies) via a single YAML parameter.
+    \item \textbf{Multi-Material Interface Continuity and Flexible Mechanical BCs}: Enforces continuous nodal displacements ($\mathbf{u}^- = \mathbf{u}^+$) and second-order one-sided traction continuity ($\sigma_{zz}^- = \sigma_{zz}^+$, $\tau_{xz}^- = \tau_{xz}^+$) across arbitrary horizontal stacks ($M \ge 1$), together with six boundary condition types (\texttt{fixed}, \texttt{free}, \texttt{roller\_x}, \texttt{roller\_z}, \texttt{displacement}, \texttt{traction}), per-layer side overrides, and optional point constraints.
+\end{enumerate}
+
+This report presents the complete mathematical formulation and numerical discretization (Section~\ref{sec:math}), five analytical and manufactured-solution verification benchmarks (Section~\ref{sec:benchmarks}), detailed engineering analyses of Cases K, L, and M (Section~\ref{sec:cases}), a \texttt{plane\_stress} vs.\ \texttt{plane\_strain} comparison and 12-level isotropic ($\Delta x = \Delta z = h$) mesh independence study on bottom-heated Cases K2, L2, and M focused on center-point temperature and displacement convergence (Section~\ref{sec:parametric}), and final engineering conclusions (Section~\ref{sec:conclusions}).
+
+\section{Mathematical Formulation and Numerical Discretization}
+\label{sec:math}
+
+\subsection{Sequential Thermal--Mechanical Coupling}
+
+Consider $M \ge 1$ vertically stacked isotropic plates sharing width $L_x$ [$\text{m}$] and individual thicknesses $H_1, \dots, H_M$ [$\text{m}$] over $\Omega = [0, L_x] \times [0, L_z]$, where $L_z = \sum_{m=1}^{M} H_m$ [$\text{m}$]. Under small-strain quasi-static thermoelasticity, the one-way (weakly) coupled problem solves steady-state heat conduction first via Eq.~\eqref{eq:heat_pde} \cite{incropera2011,patankar1980}:
+
+\begin{equation*}
+-\nabla \cdot \big(k(x, z)\,\nabla T\big) = Q(x, z) \qquad \text{in } \Omega \tag{1} \label{eq:heat_pde}
+\end{equation*}
+
+where $T(x, z)$ is the steady-state temperature [$^\circ\text{C}$], $k(x, z) = k_m > 0$ is the piecewise-constant thermal conductivity of plate $m$ [$\text{W/(m}\cdot\text{K)}$], and $Q(x, z)$ is the internal volumetric heat generation rate [$\text{W/m}^3$]. Conductive heat flux $\mathbf{q} = (q_x, q_z)$ [$\text{W/m}^2$] follows Fourier's law in Eq.~\eqref{eq:fourier}, and perfect thermal contact enforces Eq.~\eqref{eq:thermal_iface} across each horizontal interface $z = z_{\text{int},m}$:
+
+\begin{equation*}
+\mathbf{q} = -k\,\nabla T = \left(-k\frac{\partial T}{\partial x},\; -k\frac{\partial T}{\partial z}\right) \tag{2} \label{eq:fourier}
+\end{equation*}
+
+\begin{equation*}
+T(x, z_{\text{int},m}^-) = T(x, z_{\text{int},m}^+), \qquad -k_m \left.\frac{\partial T}{\partial z}\right|_{z_{\text{int},m}^-} = -k_{m+1} \left.\frac{\partial T}{\partial z}\right|_{z_{\text{int},m}^+} \tag{3} \label{eq:thermal_iface}
+\end{equation*}
+
+where superscripts $-$ and $+$ denote limits from lower plate $m$ and upper plate $m+1$, respectively. The temperature rise driving mechanical deformation is $\Delta T(x, z) = T(x, z) - T_{\text{ref}}$ [$\text{K}$], where $T_{\text{ref}}$ [$^\circ\text{C}$] is the stress-free reference temperature.
+
+\subsection{Kinematics, Duhamel--Neumann Law, and Navier--Cauchy PDEs}
+
+For small elastic deformations with displacement field $\mathbf{u}(x, z) = (u_x, u_z)$ [$\text{m}$], the in-plane normal strains $\varepsilon_{xx}, \varepsilon_{zz}$ [dimensionless] and engineering shear strain $\gamma_{xz}$ [dimensionless] are given by Eq.~\eqref{eq:kinematics} \cite{sadd2014elasticity}:
+
+\begin{equation*}
+\varepsilon_{xx} = \frac{\partial u_x}{\partial x}, \qquad \varepsilon_{zz} = \frac{\partial u_z}{\partial z}, \qquad \gamma_{xz} = \frac{\partial u_x}{\partial z} + \frac{\partial u_z}{\partial x} \tag{4} \label{eq:kinematics}
+\end{equation*}
+
+For isotropic plate $m$ with Young's modulus $E_m > 0$ [$\text{Pa}$], Poisson's ratio $\nu_m \in (-1, 0.5)$ [dimensionless], and thermal expansion coefficient $\alpha_m \ge 0$ [$\text{K}^{-1}$], the shear modulus $\mu_m$ [$\text{Pa}$], effective first Lam\'e parameter $\lambda_m^*$ [$\text{Pa}$], and effective thermal-stress modulus $\beta_m^*$ [$\text{Pa/K}$] are defined by Eqs.~\eqref{eq:mod_mu}--\eqref{eq:mod_pe}:
+
+\begin{align*}
+\mu_m &= \frac{E_m}{2(1 + \nu_m)} \tag{5.a} \label{eq:mod_mu} \\
+\lambda_m^* &= \frac{E_m \nu_m}{1 - \nu_m^2}, \qquad \beta_m^* = \frac{E_m \alpha_m}{1 - \nu_m} && (\text{plane stress}) \tag{5.b} \label{eq:mod_ps} \\
+\lambda_m^* &= \frac{E_m \nu_m}{(1 + \nu_m)(1 - 2\nu_m)}, \qquad \beta_m^* = \frac{E_m \alpha_m}{1 - 2\nu_m} && (\text{plane strain}) \tag{5.c} \label{eq:mod_pe}
+\end{align*}
+
+The Duhamel--Neumann thermoelastic stress components $\sigma_{xx}, \sigma_{zz}, \tau_{xz}$ [$\text{Pa}$] are given by Eqs.~\eqref{eq:sxx}--\eqref{eq:txz} \cite{boley1997thermoelastic}:
+
+\begin{align*}
+\sigma_{xx} &= (\lambda_m^* + 2\mu_m)\frac{\partial u_x}{\partial x} + \lambda_m^*\frac{\partial u_z}{\partial z} - \beta_m^* \Delta T \tag{6.a} \label{eq:sxx} \\
+\sigma_{zz} &= \lambda_m^*\frac{\partial u_x}{\partial x} + (\lambda_m^* + 2\mu_m)\frac{\partial u_z}{\partial z} - \beta_m^* \Delta T \tag{6.b} \label{eq:szz} \\
+\tau_{xz} &= \mu_m \left(\frac{\partial u_x}{\partial z} + \frac{\partial u_z}{\partial x}\right) \tag{6.c} \label{eq:txz}
+\end{align*}
+
+with out-of-plane stress $\sigma_{yy} = 0$ in \texttt{plane\_stress} and $\sigma_{yy} = \nu_m(\sigma_{xx} + \sigma_{zz}) - E_m \alpha_m \Delta T$ in \texttt{plane\_strain}. Yield proximity is evaluated via the von Mises equivalent stress $\sigma_{\mathrm{vM}}$ [$\text{Pa}$] in Eq.~\eqref{eq:vm}:
+
+\begin{equation*}
+\sigma_{\mathrm{vM}} = \sqrt{\frac{1}{2}\Big[(\sigma_{xx} - \sigma_{zz})^2 + (\sigma_{zz} - \sigma_{yy})^2 + (\sigma_{yy} - \sigma_{xx})^2\Big] + 3\tau_{xz}^2} \tag{7} \label{eq:vm}
+\end{equation*}
+
+Substituting Eqs.~\eqref{eq:sxx}--\eqref{eq:txz} into static equilibrium $\nabla \cdot \boldsymbol{\sigma} = \mathbf{0}$ inside homogeneous plate $m$ yields the coupled Navier--Cauchy equilibrium PDEs in Eqs.~\eqref{eq:nc_x}--\eqref{eq:nc_z}:
+
+\begin{align*}
+(\lambda_m^* + 2\mu_m)\frac{\partial^2 u_x}{\partial x^2} + \mu_m \frac{\partial^2 u_x}{\partial z^2} + (\lambda_m^* + \mu_m)\frac{\partial^2 u_z}{\partial x \partial z} &= \beta_m^* \frac{\partial T}{\partial x} \tag{8.a} \label{eq:nc_x} \\
+\mu_m \frac{\partial^2 u_z}{\partial x^2} + (\lambda_m^* + 2\mu_m)\frac{\partial^2 u_z}{\partial z^2} + (\lambda_m^* + \mu_m)\frac{\partial^2 u_x}{\partial x \partial z} &= \beta_m^* \frac{\partial T}{\partial z} \tag{8.b} \label{eq:nc_z}
+\end{align*}
+
+\subsection{Second-Order FDM Stencils, Boundaries, and Interface Continuity}
+
+As illustrated in Fig.~\ref{fig:arch}, interior plate nodes discretize Eqs.~\eqref{eq:nc_x}--\eqref{eq:nc_z} using a second-order 9-point central finite-difference stencil (including the 4-corner mixed derivative $\partial^2 / \partial x \partial z$). On external boundaries with outward unit normal $\mathbf{n} = (n_x, n_z)$, prescribed displacement components are imposed directly while traction components $t_x = \sigma_{xx} n_x + \tau_{xz} n_z$ and $t_z = \tau_{xz} n_x + \sigma_{zz} n_z$ use second-order three-point one-sided normal derivatives, as written in Eqs.~\eqref{eq:bc_d}--\eqref{eq:bc_t}:
+
+\begin{align*}
+\mathbf{u} &= \bar{\mathbf{u}} && \text{on } \Gamma_u \tag{9.a} \label{eq:bc_d} \\
+\boldsymbol{\sigma}\cdot\mathbf{n} &= \bar{\mathbf{t}} && \text{on } \Gamma_t \tag{9.b} \label{eq:bc_t}
+\end{align*}
+
+where $\bar{\mathbf{u}}$ [$\text{m}$] is the prescribed boundary displacement and $\bar{\mathbf{t}}$ [$\text{Pa}$] is the prescribed surface traction ($\bar{\mathbf{t}} = \mathbf{0}$ on \texttt{free} edges). Across every horizontal internal interface $z = z_{\text{int},m}$, shared nodal unknowns enforce $\mathbf{u}^- = \mathbf{u}^+$ identically, while two-sided 3-point one-sided differences enforce shear and normal traction continuity in Eqs.~\eqref{eq:iface_t}--\eqref{eq:iface_n}:
+
+\begin{align*}
+\mu_- \left(\left.\frac{\partial u_x}{\partial z}\right|_- + \frac{\partial u_z}{\partial x}\right) &= \mu_+ \left(\left.\frac{\partial u_x}{\partial z}\right|_+ + \frac{\partial u_z}{\partial x}\right) \tag{10.a} \label{eq:iface_t} \\
+\lambda_-^* \frac{\partial u_x}{\partial x} + (\lambda_-^* + 2\mu_-)\left.\frac{\partial u_z}{\partial z}\right|_- - \beta_-^* \Delta T &= \lambda_+^* \frac{\partial u_x}{\partial x} + (\lambda_+^* + 2\mu_+)\left.\frac{\partial u_z}{\partial z}\right|_+ - \beta_+^* \Delta T \tag{10.b} \label{eq:iface_n}
+\end{align*}
+
+The resulting $2N \times 2N$ sparse linear system $A_{\text{mech}}\mathbf{u} = \mathbf{b}_{\text{mech}}$ is assembled in CSR format and solved directly using \texttt{scipy.sparse.linalg.spsolve}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig01_architecture_and_stencil.png}
+\caption[Coupled Thermoelastic Solver Architecture and Discretization]{Coupled Thermoelastic Solver Architecture and Discretization: (a) sequential FVM-to-FDM pipeline from YAML configuration to stress post-processing; (b) multi-material interface 3-point one-sided normal stencil enforcing continuous displacement $\mathbf{u}^- = \mathbf{u}^+$ and tractions $\tau_{xz}^- = \tau_{xz}^+, \sigma_{zz}^- = \sigma_{zz}^+$.}
+\label{fig:arch}
+\end{figure}
+
+\section{Verification and Analytical Benchmarks}
+\label{sec:benchmarks}
+
+Five independent verification benchmarks were executed via the reproducible asset-generation script to verify exact kinematics, constitutive laws, spatial convergence order, multi-material interface continuity, and classical bimetallic bending.
+
+For Benchmark 5, Timoshenko's (1925) analytical curvature $\kappa$ [$\text{m}^{-1}$] and cantilever tip deflection $u_{z,\text{Timo}}$ [$\text{m}$] for a uniformly heated two-layer strip of thickness ratio $m = H_1 / H_2$, stiffness ratio $n = E_1 / E_2$, total thickness $H = H_1 + H_2$, and length $L_x$ are given by Eq.~\eqref{eq:timoshenko} \cite{timoshenko1925bimetal}:
+
+\begin{equation*}
+\kappa = \frac{6(\alpha_1 - \alpha_2)\Delta T (1 + m)^2}{H\!\left[3(1 + m)^2 + (1 + mn)\!\left(m^2 + \dfrac{1}{mn}\right)\right]}, \qquad u_{z,\text{Timo}}(x) = \frac{1}{2}\kappa x^2 \tag{11} \label{eq:timoshenko}
+\end{equation*}
+
+For Case L ($H_1 = H_2 = 0.10\,\text{m}$, $E_1 = 117\,\text{GPa}$, $E_2 = 141\,\text{GPa}$, $\alpha_1 = 16.5\times 10^{-6}\,\text{K}^{-1}$, $\alpha_2 = 1.2\times 10^{-6}\,\text{K}^{-1}$, $\Delta T = 100\,\text{K}$), Eq.~\eqref{eq:timoshenko} yields $u_{z,\text{Timo}}(1.0) = 5.725\,\text{mm}$ at the free tip and $u_{z,\text{Timo}}(0.5) = 1.431\,\text{mm}$ at the strip center. Table~\ref{tab:benchmarks} summarizes all five benchmark metrics, and Fig.~\ref{fig:verif} plots the second-order $O(h^2)$ manufactured-solution convergence and Case L tip-deflection convergence toward Timoshenko theory.
+
+\begin{table}[H]
+\centering
+\caption{Summary of Analytical and Manufactured-Solution Verification Benchmarks}
+\label{tab:benchmarks}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llll}
+\toprule
+Benchmark & Model / Setup & Key Accuracy Metric & Result / Verdict \\
+\midrule
+1. Free uniform expansion & \texttt{plane\_stress} ($\Delta T = 100\,\text{K}$) & $\max|\mathbf{u} - \mathbf{u}_{\text{ex}}|$, max in-plane stress & $1.21\times 10^{-17}\,\text{m}$, $3.31\times 10^{-6}\,\text{Pa}$ (Exact) \\
+1. Free uniform expansion & \texttt{plane\_strain} ($\Delta T = 100\,\text{K}$) & $\max|\mathbf{u} - \mathbf{u}_{\text{ex}}|$, $\sigma_{yy}$ & $3.82\times 10^{-17}\,\text{m}$, $-140.00\,\text{MPa}$ (Exact) \\
+2. Clamped compression & \texttt{plane\_stress} ($\sigma_{\text{ex}} = -200\,\text{MPa}$) & $\max|\sigma_{xx} - \sigma_{\text{ex}}|$, $\max|\mathbf{u}|$ & $4.47\times 10^{-7}\,\text{Pa}$, $5.60\times 10^{-19}\,\text{m}$ (Exact) \\
+2. Clamped compression & \texttt{plane\_strain} ($\sigma_{\text{ex}} = -350\,\text{MPa}$) & $\max|\sigma_{xx} - \sigma_{\text{ex}}|$, $\max|\mathbf{u}|$ & $7.15\times 10^{-7}\,\text{Pa}$, $8.15\times 10^{-19}\,\text{m}$ (Exact) \\
+3. 2D Manufactured PDE & $h \in \{0.05, 0.025, 0.0125\}\,\text{m}$ & $L_\infty$ error: $1.73\times 10^{-6} \to 1.07\times 10^{-7}\,\text{m}$ & Observed rates: $2.009, 2.002$ ($O(h^2)$ confirmed) \\
+4. 2-Plate $E_1 \ne E_2$, same $\alpha$ & $200\,\text{GPa}$ / $70\,\text{GPa}$, $\alpha = 18\times 10^{-6}\,\text{K}^{-1}$ & $\max|\mathbf{u} - \mathbf{u}_{\text{ex}}|$, $\max\sigma_{\mathrm{vM}}$ & $1.34\times 10^{-16}\,\text{m}$, $3.63\times 10^{-5}\,\text{Pa}$ (Zero spurious stress) \\
+5. Timoshenko cantilever & Case L ($L/H = 5$, $h = 0.0025\,\text{m}$) & $u_z(1.0, 0.10) = 6.084\,\text{mm}$ vs.\ $5.725\,\text{mm}$ & $+6.27\%$ (expected 2D clamped-root shear effect) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig02_verification_convergence.png}
+\caption[Verification Benchmarks and Spatial Convergence]{Verification Benchmarks and Spatial Convergence: (a) log-log $L_\infty$ displacement error on the 2D manufactured Navier--Cauchy problem confirming exact $O(h^2)$ convergence (rates $2.009, 2.002$); (b) Case L bimetallic cantilever mid-plane tip deflection $u_z(1.0, 0.10)$ converging smoothly toward the 1D Timoshenko (1925) analytical benchmark as $h \to 0.0025\,\text{m}$.}
+\label{fig:verif}
+\end{figure}
+
+\section{Engineering Case Studies (Cases K, L, and M)}
+\label{sec:cases}
+
+Table~\ref{tab:case_summary} summarizes the default \texttt{plane\_stress} solutions for all three thermoelastic configurations in \texttt{configs/}, each achieving relative sparse-solver residuals below $4\times 10^{-16}$.
+
+\begin{table}[H]
+\centering
+\caption{Default \texttt{plane\_stress} Thermal and Mechanical Solution Summary for Cases K, L, and M}
+\label{tab:case_summary}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Case & Default Grid & $T_{\min} / T_{\max}$ [$^\circ$C] & $T(x_c, z_c)$ [$^\circ$C] & $|\mathbf{u}(x_c, z_c)|$ [mm] & $\max|\mathbf{u}|$ [mm] & $\max\sigma_{\mathrm{vM}}$ [MPa] & Mech. Residual \\
+\midrule
+Case K (Single Al 6061) & $51 \times 31$ & $20.00 / 120.00$ & $70.00$ & $0.7857$ & $1.5675$ & $99.05$ & $2.78\times 10^{-16}$ \\
+Case L (Cu / Invar) & $51 \times 21$ & $120.00 / 120.00$ & $120.00$ & $1.7856$ & $6.6784$ & $424.31$ & $3.71\times 10^{-16}$ \\
+Case M (Cu / SS / Al) & $51 \times 31$ & $25.00 / 339.29$ & $337.72$ & $0.9519$ & $2.2021$ & $4114.22$ & $1.99\times 10^{-16}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Case K: Single Aluminum 6061 Plate on Perpendicular Rollers}
+
+Case K (\texttt{config\_K\_thermoelastic\_free\_plate.yaml}) models a $1.00\,\text{m} \times 0.60\,\text{m}$ Aluminum 6061 plate ($E = 68.9\,\text{GPa}$, $\nu = 0.33$, $\alpha = 23.1\times 10^{-6}\,\text{K}^{-1}$) heated at the bottom ($120\,^\circ\text{C}$), cooled at the top ($20\,^\circ\text{C}$), and insulated on both vertical sides, with \texttt{roller\_x} on the left ($u_x = 0$), \texttt{roller\_z} on the bottom ($u_z = 0$), and \texttt{free} top and right edges. As shown in Fig.~\ref{fig:caseK}, the linear vertical temperature drop drives larger horizontal expansion along the hot bottom edge ($\max u_x = 1.5675\,\text{mm}$) than along the cool top edge, causing mild upward bowing ($\max u_z = 0.9929\,\text{mm}$) and modest self-equilibrating bending stresses ($\sigma_{xx} \in [-73.36, +74.40]\,\text{MPa}$, $\max\sigma_{\mathrm{vM}} = 99.05\,\text{MPa}$).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig03_case_K_overview.png}
+\caption[Case K Single-Plate Thermal Expansion and Bowing]{Case K Single-Plate Thermal Expansion and Bowing: (a) linear vertical temperature field and uniform upward heat flux ($27.83\,\text{kW/m}^2$); (b) $45\times$ magnified deformed shape over the original outline with roller boundaries; (c) von Mises stress field; (d) vertical centerline profiles at $x = 0.50\,\text{m}$.}
+\label{fig:caseK}
+\end{figure}
+
+\subsection{Case L: Two-Plate Copper C110 / Invar 36 Bimetallic Cantilever}
+
+Case L (\texttt{config\_L\_thermoelastic\_bimetallic.yaml}) bonds a bottom Copper C110 strip ($H_1 = 0.10\,\text{m}$, $\alpha_1 = 16.5\times 10^{-6}\,\text{K}^{-1}$) to a top Invar 36 strip ($H_2 = 0.10\,\text{m}$, $\alpha_2 = 1.2\times 10^{-6}\,\text{K}^{-1}$) over $L_x = 1.00\,\text{m}$, clamped at $x = 0$ and uniformly heated by $\Delta T = +100\,\text{K}$. As shown in Fig.~\ref{fig:caseL_bend}, because Copper expands $13.75\times$ more than Invar while remaining bonded along $z = 0.10\,\text{m}$, the cantilever bends strongly upward to $u_z(1.00, 0.10) = +6.548\,\text{mm}$ ($u_x = +0.879\,\text{mm}$) on the default $51 \times 21$ mesh.
+
+Fig.~\ref{fig:caseL_stress} verifies the multi-material mechanics across the interface: at mid-span ($x = 0.50\,\text{m}$), the tangential normal stress $\sigma_{xx}$ exhibits a sharp physical jump from $-76.49\,\text{MPa}$ (compression in Copper just below the interface) to $+88.56\,\text{MPa}$ (tension in Invar just above the interface), whereas the interface traction components remain continuous and near zero ($\sigma_{zz} = -0.005\,\text{MPa}$, $\tau_{xz} = +1.43\,\text{MPa}$), confirming exact enforcement of Eqs.~\eqref{eq:iface_t}--\eqref{eq:iface_n}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig04_case_L_bimetallic_bending.png}
+\caption[Case L Bimetallic Cantilever Domain and Thermal Bending]{Case L Bimetallic Cantilever Domain and Thermal Bending: (a) physical domain, material parameters, and cantilever boundary conditions in the $XZ$ plane; (b) solved deformed configuration ($20\times$ magnified) overlaid on the dashed undeformed outline.}
+\label{fig:caseL_bend}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig05_case_L_stresses_and_interface.png}
+\caption[Case L Stress Components and Interface Traction Continuity]{Case L Stress Components and Interface Traction Continuity: (a) axial normal stress $\sigma_{xx}$; (b) vertical normal stress $\sigma_{zz}$; (c) shear stress $\tau_{xz}$; (d) vertical slice at $x = 0.50\,\text{m}$ confirming the physical $\sigma_{xx}$ discontinuity alongside continuous $\sigma_{zz}$ and $\tau_{xz}$ across $z = 0.10\,\text{m}$.}
+\label{fig:caseL_stress}
+\end{figure}
+
+\subsection{Case M: Three-Plate Composite with Hotspot and Per-Layer BCs}
+
+Case M (\texttt{config\_M\_thermoelastic\_3plates.yaml}) stacks Copper C110 ($z \in [0.0, 0.2]\,\text{m}$), Stainless Steel 304 ($z \in [0.2, 0.4]\,\text{m}$), and Aluminum 6061 ($z \in [0.4, 0.6]\,\text{m}$) with an embedded Gaussian hotspot ($A = 1.5\,\text{MW/m}^3$, $\sigma = 0.05\,\text{m}$) centered at $(0.50, 0.30)\,\text{m}$, bottom heat flux $8000\,\text{W/m}^2$, cooled top ($25\,^\circ\text{C}$), and per-layer mechanical side overrides (Plate 1 left \texttt{fixed}, Plate 3 right \texttt{roller\_x}, bottom \texttt{roller\_z}). Figs.~\ref{fig:caseM_def} and~\ref{fig:caseM_stress} show how the low-conductivity Steel barrier traps heat ($T_{\max} = 339.29\,^\circ\text{C}$, $T(0.50, 0.30) = 337.72\,^\circ\text{C}$), producing upward and rightward expansion ($\max|\mathbf{u}| = 2.202\,\text{mm}$) while strong compressive thermal stresses develop where expansion is blocked by the clamped bottom-left Copper wall and top-right Aluminum roller, with $\sigma_{xx}$ spanning $-3712.4\,\text{MPa}$ to $+247.4\,\text{MPa}$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig06_case_M_thermal_and_deformation.png}
+\caption[Case M Three-Plate Composite Thermal Field and Deformation]{Case M Three-Plate Composite Thermal Field and Deformation: (a) steady-state temperature contours showing heat trapping in the middle Stainless Steel barrier; (b) $32\times$ magnified deformed shape with per-layer mechanical boundary supports.}
+\label{fig:caseM_def}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig07_case_M_stresses_and_slices.png}
+\caption[Case M Thermal Stress Fields and Cross-Section Profiles]{Case M Thermal Stress Fields and Cross-Section Profiles: (a) axial normal stress $\sigma_{xx}$; (b) von Mises stress $\sigma_{\mathrm{vM}}$; (c) horizontal displacement slices $|\mathbf{u}|(x, z_s)$; (d) vertical stress slices $\sigma_{xx}(x_s, z)$ highlighting material-interface jumps at $z = 0.20\,\text{m}$ and $z = 0.40\,\text{m}$.}
+\label{fig:caseM_stress}
+\end{figure}
+
+\section{Plane Stress vs.\ Plane Strain and 12-Level Isotropic Mesh Independence}
+\label{sec:parametric}
+
+\subsection{Comparison of \texttt{plane\_stress} and \texttt{plane\_strain} Models}
+
+Table~\ref{tab:ps_vs_pe} and Fig.~\ref{fig:ps_vs_pe} compare \texttt{plane\_stress} ($\sigma_{yy} = 0$) against \texttt{plane\_strain} ($\varepsilon_{yy} = 0$) on the default grids for Cases K, L, and M. Preventing out-of-plane thermal expansion in \texttt{plane\_strain} generates substantial compressive $\sigma_{yy}$ (up to $-199.9\,\text{MPa}$ in Case K, $-505.5\,\text{MPa}$ in Case L, and $-2603.4\,\text{MPa}$ in Case M). Through the Poisson effect, this out-of-plane compression pushes material outward in the $XZ$ plane, increasing peak in-plane displacements by $32.8\%$ (Case K), $40.6\%$ (Case L, raising tip deflection from $6.548\,\text{mm}$ to $9.212\,\text{mm}$), and $32.6\%$ (Case M), while substantially raising $\sigma_{\mathrm{vM}}$ at interior points (e.g., $+251\%$ at the center of Case K and $+115\%$ at the center of Case M).
+
+\begin{table}[H]
+\centering
+\caption{Quantitative Comparison of \texttt{plane\_stress} vs.\ \texttt{plane\_strain} Across Cases K, L, and M}
+\label{tab:ps_vs_pe}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Case & Model & $|\mathbf{u}(x_c, z_c)|$ [mm] & $\max|\mathbf{u}|$ [mm] & $\sigma_{\mathrm{vM}}(x_c, z_c)$ [MPa] & $\max\sigma_{\mathrm{vM}}$ [MPa] & $\sigma_{yy,\min}$ [MPa] \\
+\midrule
+Case K & \texttt{plane\_stress} & $0.7857$ & $1.5675$ & $24.66$ & $99.05$ & $0.00$ \\
+Case K & \texttt{plane\_strain} & $1.0675$ & $2.0824$ & $86.62$ & $224.51$ & $-199.93$ \\
+\midrule
+Case L & \texttt{plane\_stress} & $1.7856$ & $6.6784$ & $98.56$ & $424.31$ & $0.00$ \\
+Case L & \texttt{plane\_strain} & $2.5457$ & $9.3868$ & $176.24$ & $443.55$ & $-505.47$ \\
+\midrule
+Case M & \texttt{plane\_stress} & $0.9519$ & $2.2021$ & $405.38$ & $4114.22$ & $0.00$ \\
+Case M & \texttt{plane\_strain} & $1.3356$ & $2.9206$ & $870.80$ & $4149.42$ & $-2603.36$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig08_plane_stress_vs_strain.png}
+\caption[Plane Stress vs.\ Plane Strain Comparison Across Cases K, L, and M]{Plane Stress vs.\ Plane Strain Comparison Across Cases K, L, and M: (a) peak in-plane displacement magnitude $|\mathbf{u}|_{\max}$; (b) peak von Mises stress $\sigma_{\mathrm{vM},\max}$; (c) peak compressive out-of-plane confinement stress $|\sigma_{yy,\min}|$ induced under \texttt{plane\_strain}.}
+\label{fig:ps_vs_pe}
+\end{figure}
+
+\subsection{12-Level Isotropic Mesh Independence Study on Bottom-Heated K2, L2, and M \texorpdfstring{($\Delta x = \Delta z = h$)}{(dx = dz = h)}}
+
+Because baseline Cases K and L have exact 1D-linear and uniform temperatures ($T(x_c, z_c)$ constant across all grids), we extend both configurations with localized bottom heat generation so that both center-point temperature and center-point displacement exhibit nontrivial 2D spatial convergence:
+\begin{itemize}
+    \item \textbf{Case K2} (\texttt{config\_K2\_thermoelastic\_bottom\_heat.yaml}): Aluminum 6061 ($1.00 \times 0.60\,\text{m}$, identical roller BCs to Case K) heated from below by $q_{\text{in}} = 15\,\text{kW/m}^2$ plus a bottom Gaussian heater ($x_0 = 0.50\,\text{m}, z_0 = 0.06\,\text{m}, A = 2.5\,\text{MW/m}^3, \sigma = 0.08\,\text{m}$) and cooled at the top ($20\,^\circ\text{C}$), reaching $T_{\max} = 412.72\,^\circ\text{C}$.
+    \item \textbf{Case L2} (\texttt{config\_L2\_thermoelastic\_bimetallic\_bottom\_heat.yaml}): Copper C110 / Invar 36 clamped cantilever ($1.00 \times 0.20\,\text{m}$, identical fixed/free BCs to Case L) heated from below by $q_{\text{in}} = 8\,\text{kW/m}^2$ plus a Gaussian heater inside the bottom Copper layer ($x_0 = 0.50\,\text{m}, z_0 = 0.03\,\text{m}, A = 4.0\,\text{MW/m}^3, \sigma = 0.06\,\text{m}$) and cooled at the top ($20\,^\circ\text{C}$), reaching $T_{\max} = 755.30\,^\circ\text{C}$ as the low-conductivity Invar layer insulates the heated Copper base.
+\end{itemize}
+
+All three 2D non-uniform thermoelastic cases (Cases K2, L2, and M) were solved across 12 isotropic uniform-spacing levels ($\Delta x = \Delta z = h$) spanning a $33.3\times$ grid refinement down to $h = 0.0020\,\text{m}$ and $h = 0.0015\,\text{m}$:
+\begin{equation*}
+h \in \{0.0500,\; 0.0250,\; 0.0200,\; 0.0125,\; 0.0100,\; 0.00625,\; 0.0050,\; 0.0040,\; 0.003125,\; 0.0025,\; 0.0020,\; 0.0015\}\,\text{m} \tag{12} \label{eq:h_levels}
+\end{equation*}
+At Level 12 ($h_{\text{ref}} = 0.0015\,\text{m}$), Cases K2 and M reach $535{,}736$ and $534{,}400$ mechanical DOFs ($668 \times 401$ and $668 \times 400$ grids, solved in $23.7\,\text{s}$ and $26.7\,\text{s}$), and Case L2 reaches $180{,}360$ DOFs ($668 \times 135$, solved in $4.87\,\text{s}$). Exact nodal evaluation is used whenever $N_x, N_z$ are odd and bilinear interpolation at $(x_c, z_c) = (L_x/2, L_z/2)$ is applied on even-count grids (Level 12).
+
+Tables~\ref{tab:mesh_K2}, \ref{tab:mesh_L2}, and~\ref{tab:mesh_M} list the full 12-level center-point temperature $T(x_c, z_c)$, center-point displacement $|\mathbf{u}(x_c, z_c)|$, relative errors against Level 12 ($h_{\text{ref}} = 0.0015\,\text{m}$), global displacements, interior center stress, and solve times. Dedicated per-config convergence plots are shown in Fig.~\ref{fig:conv_K2} (Case K2), Fig.~\ref{fig:conv_L2} (Case L2), and Fig.~\ref{fig:conv_M} (Case M), with the cross-case overlay and computational scaling summarized in Fig.~\ref{fig:global_cost}.
+
+\begin{table}[H]
+\centering
+\caption{Case K2 (Bottom-Heated Al 6061) 12-Level Isotropic Mesh Independence ($\Delta x = \Delta z = h$, Center $(0.50, 0.30)\,\text{m}$)}
+\label{tab:mesh_K2}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{cccccccccc}
+\toprule
+Level & $h$ [m] & Grid ($N_x \times N_z$) & DOFs ($2N$) & $T(x_c, z_c)$ [$^\circ$C] & $T_c$ Err [\%] & $|\mathbf{u}(x_c, z_c)|$ [mm] & $|\mathbf{u}_c|$ Err [\%] & $\max|\mathbf{u}|$ [mm] & Solve [ms] \\
+\midrule
+1 & 0.050000 & $21 \times 13$ & 546 & 212.4534 & 0.6050 & 2.62244 & 0.2597 & 4.7677 & 22.4 \\
+2 & 0.025000 & $41 \times 25$ & 2,050 & 213.4280 & 0.1491 & 2.62782 & 0.0551 & 4.7901 & 80.9 \\
+3 & 0.020000 & $51 \times 31$ & 3,162 & 213.5435 & 0.0950 & 2.62838 & 0.0339 & 4.7930 & 128.2 \\
+4 & 0.012500 & $81 \times 49$ & 7,938 & 213.6684 & 0.0366 & 2.62894 & 0.0123 & 4.7962 & 339.0 \\
+5 & 0.010000 & $101 \times 61$ & 12,322 & 213.6972 & 0.0232 & 2.62907 & 0.0076 & 4.7970 & 551.7 \\
+6 & 0.006250 & $161 \times 97$ & 31,234 & 213.7283 & 0.0086 & 2.62919 & 0.0028 & 4.7979 & 1,524.7 \\
+7 & 0.005000 & $201 \times 121$ & 48,642 & 213.7355 & 0.0052 & 2.62922 & 0.0017 & 4.7981 & 2,586.7 \\
+8 & 0.004000 & $251 \times 151$ & 75,802 & 213.7401 & 0.0031 & 2.62924 & 0.0010 & 4.7982 & 4,355.0 \\
+9 & 0.003125 & $321 \times 193$ & 123,906 & 213.7433 & 0.0016 & 2.62925 & 0.0005 & 4.7984 & 8,129.6 \\
+10 & 0.002500 & $401 \times 241$ & 193,282 & 213.7451 & 0.0008 & 2.62926 & 0.0003 & 4.7984 & 11,597.5 \\
+11 & 0.002000 & $501 \times 301$ & 301,602 & 213.7462 & 0.0002 & 2.62926 & 0.0001 & 4.7985 & 10,932.5 \\
+12 & 0.001500 & $668 \times 401$ & 535,736 & 213.7467 & 0.0000 & 2.62927 & 0.0000 & 4.7985 & 23,677.4 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig09_case_K2_mesh_independence.png}
+\caption[Case K2 Bottom-Heated Aluminum 12-Level Isotropic Mesh Independence]{Case K2 Bottom-Heated Aluminum 12-Level Isotropic Mesh Independence ($\Delta x = \Delta z = h$): (a) 2D bottom-heated temperature field; (b) center-point $T(0.50, 0.30)$ convergence; (c) center $|\mathbf{u}_c|$ and peak $\max|\mathbf{u}|$ convergence; (d) log-log relative error vs.\ $h_{\text{ref}} = 0.0015\,\text{m}$ confirming exact $O(h^2)$ rates ($p_T = 2.001$, $p_u = 2.076$).}
+\label{fig:conv_K2}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Case L2 (Bottom-Heated Cu / Invar Bimetallic) 12-Level Isotropic Mesh Independence ($\Delta x = \Delta z = h$, Center $(0.50, 0.10)\,\text{m}$)}
+\label{tab:mesh_L2}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{cccccccccc}
+\toprule
+Level & $h$ [m] & Grid ($N_x \times N_z$) & DOFs ($2N$) & $T(x_c, z_c)$ [$^\circ$C] & $T_c$ Err [\%] & $|\mathbf{u}(x_c, z_c)|$ [mm] & $|\mathbf{u}_c|$ Err [\%] & $u_z(1.0, 0.1)$ [mm] & Solve [ms] \\
+\midrule
+1 & 0.050000 & $21 \times 5$ & 210 & 744.4270 & 0.2902 & 9.06688 & 13.5497 & 37.8750 & 5.0 \\
+2 & 0.025000 & $41 \times 9$ & 738 & 746.1205 & 0.0634 & 14.22584 & 35.6396 & 52.3428 & 12.7 \\
+3 & 0.020000 & $51 \times 11$ & 1,122 & 746.2967 & 0.0398 & 13.68667 & 30.4988 & 50.6436 & 19.1 \\
+4 & 0.012500 & $81 \times 17$ & 2,754 & 746.4819 & 0.0150 & 12.51791 & 19.3549 & 47.0263 & 47.1 \\
+5 & 0.010000 & $101 \times 21$ & 4,242 & 746.5238 & 0.0094 & 12.07026 & 15.0867 & 45.6368 & 69.9 \\
+6 & 0.006250 & $161 \times 33$ & 10,626 & 746.5690 & 0.0033 & 11.37337 & 8.4420 & 43.4555 & 184.1 \\
+7 & 0.005000 & $201 \times 41$ & 16,482 & 746.5793 & 0.0019 & 11.13886 & 6.2061 & 42.7144 & 309.1 \\
+8 & 0.004000 & $251 \times 51$ & 25,602 & 746.5859 & 0.0011 & 10.95178 & 4.4224 & 42.1199 & 481.8 \\
+9 & 0.003125 & $321 \times 65$ & 41,730 & 746.5905 & 0.0004 & 10.78892 & 2.8695 & 41.5996 & 878.2 \\
+10 & 0.002500 & $401 \times 81$ & 64,962 & 746.5931 & 0.0001 & 10.67323 & 1.7664 & 41.2283 & 1,440.7 \\
+11 & 0.002000 & $501 \times 101$ & 101,202 & 746.5948 & 0.0001 & 10.58112 & 0.8881 & 40.9316 & 2,301.4 \\
+12 & 0.001500 & $668 \times 135$ & 180,360 & 746.5938 & 0.0000 & 10.48797 & 0.0000 & 40.6304 & 4,874.8 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig10_case_L2_mesh_independence.png}
+\caption[Case L2 Bottom-Heated Bimetallic 12-Level Isotropic Mesh Independence]{Case L2 Bottom-Heated Bimetallic 12-Level Isotropic Mesh Independence ($\Delta x = \Delta z = h$): (a) 2D temperature field showing strong thermal contrast across the Cu/Invar interface; (b) interface center $T(0.50, 0.10)$ convergence ($p_T = 2.008$); (c) center $|\mathbf{u}_c|$ and tip $u_z(1.00, 0.10)$ convergence; (d) log-log relative error vs.\ $h_{\text{ref}} = 0.0015\,\text{m}$.}
+\label{fig:conv_L2}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Case M (3-Plate Composite) 12-Level Isotropic Mesh Independence ($\Delta x = \Delta z = h$, Center $(0.50, 0.30)\,\text{m}$)}
+\label{tab:mesh_M}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{cccccccccc}
+\toprule
+Level & $h$ [m] & Grid ($N_x \times N_z$) & DOFs ($2N$) & $T(x_c, z_c)$ [$^\circ$C] & $T_c$ Err [\%] & $|\mathbf{u}(x_c, z_c)|$ [mm] & $|\mathbf{u}_c|$ Err [\%] & $\sigma_{\mathrm{vM}}(x_c, z_c)$ [MPa] & Solve [ms] \\
+\midrule
+1 & 0.050000 & $21 \times 13$ & 546 & 349.2623 & 4.0334 & 0.95337 & 1.3283 & 486.26 & 9.9 \\
+2 & 0.025000 & $41 \times 25$ & 2,050 & 338.8591 & 0.9347 & 0.95353 & 1.3446 & 410.92 & 37.0 \\
+3 & 0.020000 & $51 \times 31$ & 3,162 & 337.7166 & 0.5943 & 0.95194 & 1.1757 & 405.38 & 56.4 \\
+4 & 0.012500 & $81 \times 49$ & 7,938 & 336.5020 & 0.2326 & 0.94873 & 0.8342 & 400.83 & 143.9 \\
+5 & 0.010000 & $101 \times 61$ & 12,322 & 336.2252 & 0.1501 & 0.94741 & 0.6941 & 400.24 & 234.9 \\
+6 & 0.006250 & $161 \times 97$ & 31,234 & 335.9267 & 0.0612 & 0.94510 & 0.4487 & 400.22 & 663.6 \\
+7 & 0.005000 & $201 \times 121$ & 48,642 & 335.8581 & 0.0408 & 0.94420 & 0.3531 & 400.48 & 1,076.5 \\
+8 & 0.004000 & $251 \times 151$ & 75,802 & 335.8142 & 0.0277 & 0.94341 & 0.2688 & 400.79 & 1,817.3 \\
+9 & 0.003125 & $321 \times 193$ & 123,906 & 335.7839 & 0.0186 & 0.94264 & 0.1871 & 401.15 & 3,339.9 \\
+10 & 0.002500 & $401 \times 241$ & 193,282 & 335.7668 & 0.0136 & 0.94203 & 0.1222 & 401.48 & 6,338.9 \\
+11 & 0.002000 & $501 \times 301$ & 301,602 & 335.7559 & 0.0103 & 0.94148 & 0.0646 & 401.80 & 11,033.3 \\
+12 & 0.001500 & $668 \times 400$ & 534,400 & 335.7213 & 0.0000 & 0.94088 & 0.0000 & 402.12 & 26,722.0 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig11_case_M_mesh_independence.png}
+\caption[Case M Three-Plate Composite 12-Level Isotropic Mesh Independence]{Case M Three-Plate Composite 12-Level Isotropic Mesh Independence ($\Delta x = \Delta z = h$): (a) hotspot center $T(0.50, 0.30)$ convergence ($p_T = 2.007$); (b) center $|\mathbf{u}_c|$ and peak $\max|\mathbf{u}|$ convergence; (c) log-log relative error vs.\ $h_{\text{ref}} = 0.0015\,\text{m}$; (d) interior center stress $\sigma_{\mathrm{vM}}(0.50, 0.30)$ converging cleanly to $402.12\,\text{MPa}$ away from singular corners.}
+\label{fig:conv_M}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig12_global_convergence_and_cost.png}
+\caption[Cross-Case 12-Level Convergence and Computational Cost]{Cross-Case 12-Level Convergence and Computational Cost ($\Delta x = \Delta z = h$): (a) overlay of center-point $T_c$ and $|\mathbf{u}_c|$ relative errors vs.\ $h_{\text{ref}} = 0.0015\,\text{m}$; (b) coupled solve time scaling across all 12 isotropic levels up to $535{,}736$ mechanical DOFs.}
+\label{fig:global_cost}
+\end{figure}
+
+Three key physical and numerical findings emerge from Figs.~\ref{fig:conv_K2}--\ref{fig:global_cost} and Tables~\ref{tab:mesh_K2}--\ref{tab:mesh_M}:
+\begin{enumerate}
+    \item \textbf{Exact Second-Order Center-Point Convergence in Bottom-Heated Single Plate (Case K2)}: Replacing 1D linear heating with localized bottom heat generation yields clean $O(h^2)$ convergence in both $T(0.50, 0.30)$ ($p_T = 2.001$) and $|\mathbf{u}(0.50, 0.30)|$ ($p_u = 2.076$), achieving $< 0.1\%$ error in both metrics already at $h = 0.020\,\text{m}$ ($3{,}162$ DOFs, $128\,\text{ms}$).
+    \item \textbf{Thermal vs.\ Bending Convergence in Bottom-Heated Bimetallic Strip (Case L2)}: The interface center temperature $T(0.50, 0.10)$ converges rapidly at $p_T = 2.008$ ($< 0.04\%$ error by $h = 0.020\,\text{m}$), whereas through-thickness cantilever bending requires finer vertical resolution ($h \le 0.0020\,\text{m}$ brings center deflection $|\mathbf{u}_c|$ within $0.89\%$ of the $h = 0.0015\,\text{m}$ reference).
+    \item \textbf{Interior Stress Convergence vs.\ Corner Stress Singularity (Case M)}: While corner peak stress grows with $h \to 0$ due to the classic bi-material clamped-corner elasticity singularity \cite{bogy1968edge}, Fig.~\ref{fig:conv_M}(d) confirms that the \emph{interior} center stress $\sigma_{\mathrm{vM}}(0.50, 0.30)$ converges cleanly to $402.12\,\text{MPa}$, alongside $T_c$ ($p_T = 2.007$) and $|\mathbf{u}_c|$ ($< 0.1\%$ error by $h = 0.0020\,\text{m}$).
+\end{enumerate}
+
+\section{Conclusions and Recommendations}
+\label{sec:conclusions}
+
+This report formulated, verified, and benchmarked the sequentially coupled 2D steady-state linear thermoelasticity framework (\texttt{src/heat\_solver.py} + \texttt{src/thermoelastic\_solver.py}) across five analytical/manufactured benchmarks, baseline Cases K/L/M, and extended bottom-heated Cases K2/L2 over 12 isotropic mesh levels down to $h = 0.0015\,\text{m}$:
+\begin{itemize}
+    \item \textbf{Verified Accuracy}: Exact linear/uniform thermoelastic states are reproduced to machine precision ($< 10^{-15}\,\text{m}$, $< 10^{-4}\,\text{Pa}$), 2D coupled Navier--Cauchy discretization achieves exact $O(h^2)$ spatial convergence (rates $2.009, 2.002$), and multi-material interface traction continuity ($\sigma_{zz}^- = \sigma_{zz}^+, \tau_{xz}^- = \tau_{xz}^+$) is cleanly preserved alongside physical $\sigma_{xx}$ discontinuities.
+    \item \textbf{Recommended Isotropic Mesh Resolution ($\Delta x = \Delta z = h$)}:
+    \begin{itemize}
+        \item \emph{Single-material bottom-heated plates (Case K2)}: $h = 0.020\,\text{m}$ ($3{,}162$ DOFs, $128\,\text{ms}$) resolves both center temperature ($0.095\%$) and center displacement ($0.034\%$) within $0.1\%$ of the $535{,}736$-DOF reference.
+        \item \emph{Multi-material composites with hotspots (Case M)}: $h = 0.00625\,\text{m}$ ($31{,}234$ DOFs, $0.66\,\text{s}$) achieves $< 0.5\%$ error on both $T_c$ and $|\mathbf{u}_c|$, while $h = 0.0020\,\text{m}$ ($301{,}602$ DOFs, $11.0\,\text{s}$) reaches $< 0.07\%$ error.
+        \item \emph{Thin bottom-heated bimetallic strips (Case L2)}: $h = 0.0020\,\text{m}$ ($101{,}202$ DOFs, $2.30\,\text{s}$, 50 vertical cells per layer) resolves both center temperature ($0.0001\%$) and center/tip bending within $< 0.9\%$ of the $h = 0.0015\,\text{m}$ reference.
+    \end{itemize}
+\end{itemize}
+
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}

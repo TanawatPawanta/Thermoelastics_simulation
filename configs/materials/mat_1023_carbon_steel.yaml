@@ -1,0 +1,17 @@
+# Material Config: 1023 Carbon Steel Sheet (SS) (SolidWorks Steel library)
+
+material:
+  name: "1023 Carbon Steel Sheet (SS)"
+  category: "Steel"
+  youngs_modulus: 2.049999984e+11 # E [Pa] (~205.0 GPa)
+  poissons_ratio: 0.29            # nu [-]
+  density: 7858.000032            # rho [kg/m^3]
+  tensile_strength: 425000003.2   # sigma_u [Pa] (~425.0 MPa)
+  yield_strength: 282685049.0     # sigma_y [Pa] (~282.69 MPa)
+  thermal_expansion: 1.2e-05      # alpha [1/K]
+  hardening_factor: 0.85          # [-]
+
+geometry:
+  length_x: 0.50                  # L [m]
+  width_y: 0.05                   # w [m]
+  thickness_z: 0.01               # t [m]

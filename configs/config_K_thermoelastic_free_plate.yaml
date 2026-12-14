@@ -1,0 +1,63 @@
+# Config K — Coupled 2D Thermoelasticity on a Single Aluminum 6061 Plate (XZ Plane)
+#
+# Thermal: bottom heated at 120 degC, top cooled at 20 degC, insulated left & right.
+# Mechanics: plane_stress with perpendicular rollers (left roller_x, bottom roller_z) and
+#            free top/right edges, allowing unconstrained thermal expansion and upward bowing.
+
+material: mat_aluminum_6061
+
+geometry:
+  length_x: 1.0                   # Lx [m]
+  length_z: 0.6                   # Lz [m]
+
+mesh:
+  dx: 0.02                        # Horizontal cell spacing [m]
+  dz: 0.02                        # Vertical cell spacing [m]
+
+heat_source:
+  uniform_q: 0.0
+  gaussian_sources: []
+
+boundary_conditions:
+  left:
+    type: "neumann"
+    value: 0.0
+  right:
+    type: "neumann"
+    value: 0.0
+  top:
+    type: "dirichlet"
+    value: 20.0
+  bottom:
+    type: "dirichlet"
+    value: 120.0
+
+mechanics:
+  enabled: true
+  model: "plane_stress"           # "plane_stress" or "plane_strain"
+  reference_temperature: 20.0     # Stress-free reference T_ref [degC]
+  boundary_conditions:
+    left:
+      type: "roller_x"            # ux = 0, tz = 0
+    right:
+      type: "free"
+    top:
+      type: "free"
+    bottom:
+      type: "roller_z"            # uz = 0, tx = 0
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_K_thermoelastic_free_plate"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: [0.50]
+  cross_section_z: [0.30]

@@ -1,0 +1,74 @@
+# Config L2 — Extended 2-Plate Bimetallic Cantilever with Bottom Heat Generation (XZ Plane)
+#
+# Extends Config L (Copper C110 bottom + Invar 36 top, clamped at x = 0) by replacing uniform
+# heating with bottom heat generation (inward bottom heat flux + Gaussian heater inside the
+# bottom Copper plate) and top cooling at 20 degC, producing a strongly 2D non-uniform
+# temperature field across the Cu/Invar interface alongside upward bimetallic bending.
+
+geometry:
+  length_x: 1.0                   # Shared horizontal width Lx [m]
+
+plates:
+  - name: "Bottom Copper C110"
+    length_z: 0.10                # H1 [m] -> z in [0.00, 0.10] m
+    material: mat_copper_c110
+
+  - name: "Top Invar 36"
+    length_z: 0.10                # H2 [m] -> z in [0.10, 0.20] m
+    material: mat_invar_36
+
+mesh:
+  dx: 0.02                        # Horizontal cell spacing [m]
+  dz: 0.01                        # Vertical cell spacing [m]
+
+heat_source:
+  uniform_q: 0.0
+  gaussian_sources:
+    - x0: 0.50                    # Localized heater inside bottom Copper layer [m]
+      z0: 0.03
+      amplitude: 4.0e+6           # Peak volumetric heating [W/m^3]
+      sigma: 0.06                 # Spread radius [m]
+
+boundary_conditions:
+  left:
+    type: "neumann"
+    value: 0.0
+  right:
+    type: "neumann"
+    value: 0.0
+  top:
+    type: "dirichlet"
+    value: 20.0
+  bottom:
+    type: "neumann"
+    value: 8000.0                 # Inward bottom heat flux [W/m^2]
+
+mechanics:
+  enabled: true
+  model: "plane_stress"
+  reference_temperature: 20.0
+  boundary_conditions:
+    left:
+      type: "fixed"               # Clamped cantilever root (ux = uz = 0)
+    right:
+      type: "free"
+    top:
+      type: "free"
+    bottom:
+      type: "free"
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_L2_thermoelastic_bimetallic_bottom_heat"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: [0.50, 1.00]
+  cross_section_z: [0.05, 0.10, 0.15]

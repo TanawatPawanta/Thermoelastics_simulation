@@ -1,0 +1,51 @@
+# Config H (Experiment Set 2, Setup 3) — Localized Centerline Gaussian Hotspot on Aluminum 6061 (XZ Plane)
+# Same material (Aluminum 6061) and geometry (1.0 m x 0.6 m) as Configs F and G, with a tight
+# localized 2D Gaussian heat source placed directly on the horizontal centerline (z0 = 0.30 m).
+
+material: mat_aluminum_6061
+
+geometry:
+  length_x: 1.0                 # Lx [m]
+  length_z: 0.6                 # Lz [m]
+
+mesh:
+  dx: 0.02
+  dz: 0.02
+
+heat_source:
+  uniform_q: 0.0
+  gaussian_sources:
+    - x0: 0.35                  # Off-center x position along centerline [m]
+      z0: 0.30                  # Exact horizontal centerline z = Lz/2 [m]
+      amplitude: 2500000.0      # Peak volumetric heating A_g [W/m^3]
+      sigma: 0.055              # Focused Gaussian spread radius [m]
+
+boundary_conditions:
+  left:
+    type: "dirichlet"
+    value: 25.0                 # Cooled perimeter [degC]
+  right:
+    type: "dirichlet"
+    value: 25.0                 # Cooled perimeter [degC]
+  top:
+    type: "dirichlet"
+    value: 25.0                 # Cooled perimeter [degC]
+  bottom:
+    type: "dirichlet"
+    value: 25.0                 # Cooled perimeter [degC]
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_H_al_centerline_hotspot"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: null
+  cross_section_z: null

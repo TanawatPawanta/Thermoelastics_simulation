@@ -1,0 +1,71 @@
+# Config L — 2-Plate Cantilever Bimetallic Strip (Copper C110 + Invar 36, XZ Plane)
+#
+# Two vertically bonded plates of thickness H1 = H2 = 0.10 m and width Lx = 1.0 m:
+#   - Plate 1 (bottom): Copper C110 (high alpha = 16.5e-6 1/K, E = 117 GPa)
+#   - Plate 2 (top):    Invar 36    (low  alpha =  1.2e-6 1/K, E = 141 GPa)
+# Uniformly heated from T_ref = 20 degC to 120 degC (Delta T = +100 K) and clamped on left edge.
+# Differential thermal expansion bends the cantilever upward (+z), matching Timoshenko beam theory.
+
+geometry:
+  length_x: 1.0                   # Shared horizontal width Lx [m]
+
+plates:
+  - name: "Bottom Copper C110"
+    length_z: 0.10                # H1 [m] -> z in [0.00, 0.10] m
+    material: mat_copper_c110
+
+  - name: "Top Invar 36"
+    length_z: 0.10                # H2 [m] -> z in [0.10, 0.20] m
+    material: mat_invar_36
+
+mesh:
+  dx: 0.02                        # Horizontal cell spacing [m]
+  dz: 0.01                        # Vertical cell spacing [m] (10 intervals per plate)
+
+heat_source:
+  uniform_q: 0.0
+  gaussian_sources: []
+
+boundary_conditions:
+  left:
+    type: "dirichlet"
+    value: 120.0
+  right:
+    type: "dirichlet"
+    value: 120.0
+  top:
+    type: "dirichlet"
+    value: 120.0
+  bottom:
+    type: "dirichlet"
+    value: 120.0
+
+mechanics:
+  enabled: true
+  model: "plane_stress"
+  reference_temperature: 20.0
+  boundary_conditions:
+    left:
+      type: "fixed"               # Clamped cantilever root (ux = uz = 0)
+    right:
+      type: "free"
+    top:
+      type: "free"
+    bottom:
+      type: "free"
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_L_thermoelastic_bimetallic"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: [0.50, 1.00]
+  cross_section_z: [0.05, 0.10, 0.15]

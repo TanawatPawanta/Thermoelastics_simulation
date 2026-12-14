@@ -1,10 +1,10 @@
-# 2D Steady-State Heat Equation Simulation Configuration
+# 2D Steady-State Heat Equation Simulation Configuration (XZ Plane)
 #
 # Governing PDE (Eq. 1):
-#   -k * (d^2T/dx^2 + d^2T/dy^2) = Q(x, y)
+#   -div(k * grad(T)) = -(d/dx(k * dT/dx) + d/dz(k * dT/dz)) = Q(x, z)
 #
 # Heat flux (Fourier's law, Eq. 2):
-#   q = -k * grad(T) = (-k * dT/dx, -k * dT/dy)
+#   q = -k * grad(T) = (-k * dT/dx, -k * dT/dz)
 #
 # Supported boundary conditions:
 #   - dirichlet (Eq. 3.a): T = value                      [degC or K]
@@ -13,31 +13,29 @@
 #                           > 0 = heat entering domain,
 #                           < 0 = heat leaving domain)
 
-material:
-  name: "Aluminum 6061"
-  thermal_conductivity: 167.0   # k [W/(m*K)]
-  density: 2700.0               # rho [kg/m^3] (reserved for transient/thermoelastic extensions)
-  specific_heat: 896.0          # cp [J/(kg*K)] (reserved for transient/thermoelastic extensions)
+material: mat_aluminum_6061
 
 geometry:
   length_x: 1.0                 # Lx [m]
-  length_y: 0.6                 # Ly [m]
+  length_z: 0.6                 # Lz [m]
 
 mesh:
-  # COMSOL-style mesh sensitivity presets (coarsest -> finest):
-  #   extremely_coarse | extra_coarse | coarser | coarse |
-  #   normal | fine | finer | extra_fine | extremely_fine | custom
-  sensitivity: "fine"
+  # Default resolution mode: specify target cell spacings dx and dz [m]
+  dx: 0.02                      # Target horizontal cell spacing [m]
+  dz: 0.02                      # Target vertical cell spacing [m]
+  # Optional COMSOL-style mesh sensitivity presets (used for mesh studies):
+  #   sensitivity: "fine"
   # Optional explicit node counts (used only when sensitivity == "custom"):
-  # nx: 81
-  # ny: 49
+  #   sensitivity: "custom"
+  #   nx: 51
+  #   nz: 31
 
 heat_source:
   uniform_q: 0.0                # Uniform internal volumetric heat generation Q0 [W/m^3]
   # Optional localized 2D Gaussian heat sources:
   # gaussian_sources:
   #   - x0: 0.5                 # Center x-coordinate [m]
-  #     y0: 0.3                 # Center y-coordinate [m]
+  #     z0: 0.3                 # Center z-coordinate [m]
   #     amplitude: 50000.0      # Peak volumetric heat generation [W/m^3]
   #     sigma: 0.08             # Gaussian spread radius [m]
   gaussian_sources: []
@@ -69,3 +67,5 @@ visualization:
   contour_levels: 20
   quiver_stride: 5              # Subsampling stride for heat flux arrows
   figure_dpi: 120
+  cross_section_x: null         # Vertical slice x-location(s) [m]; null -> centerline Lx/2
+  cross_section_z: null         # Horizontal slice z-location(s) [m]; null -> centerline Lz/2

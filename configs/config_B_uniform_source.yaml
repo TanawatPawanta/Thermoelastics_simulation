@@ -1,21 +1,17 @@
-# Config B — 2D Plate with Uniform Internal Heat Generation (Poisson Dome)
+# Config B — 2D Plate with Uniform Internal Heat Generation (Poisson Dome, XZ Plane)
 # Stainless Steel 304 plate with all four edges held at 25 degC and uniform Q0 = 20000 W/m^3.
 
-material:
-  name: "Stainless Steel 304"
-  thermal_conductivity: 16.2    # k [W/(m*K)]
-  density: 8000.0               # rho [kg/m^3]
-  specific_heat: 500.0          # cp [J/(kg*K)]
+material: mat_stainless_steel_304
 
 geometry:
   length_x: 1.0                 # Lx [m]
-  length_y: 0.6                 # Ly [m]
+  length_z: 0.6                 # Lz [m]
 
 mesh:
-  # COMSOL-style mesh sensitivity presets (coarsest -> finest):
-  #   extremely_coarse | extra_coarse | coarser | coarse |
-  #   normal | fine | finer | extra_fine | extremely_fine | custom
-  sensitivity: "fine"
+  # Default resolution mode: target cell spacings dx and dz [m]
+  dx: 0.02
+  dz: 0.02
+  # Optional COMSOL preset: sensitivity: "fine"
 
 heat_source:
   uniform_q: 20000.0            # Uniform volumetric heat generation Q0 [W/m^3]
@@ -48,3 +44,5 @@ visualization:
   contour_levels: 20
   quiver_stride: 4
   figure_dpi: 120
+  cross_section_x: null
+  cross_section_z: null

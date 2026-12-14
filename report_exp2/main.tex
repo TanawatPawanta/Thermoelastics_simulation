@@ -1,0 +1,512 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.95in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=teal!70!black,urlcolor=blue!70!black]{hyperref}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Experiment Set 2: Same-Material Centerline Mesh Independence}
+\fancyhead[R]{\small Thermoelastics Simulation Technical Report}
+\fancyfoot[C]{\thepage}
+
+\title{\textbf{Controlled Same-Material Mesh Independence Analysis of Horizontal Centerline Temperature Profiles in Two-Dimensional Steady-State Heat Conduction}}
+\author{Thermoelastics Simulation Project --- Experiment Set 2\\
+\small Computational Heat Transfer \& Thermomechanics Technical Report}
+\date{November 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Selecting an appropriate spatial discretization for two-dimensional thermal and thermoelastic simulations is often confounded when benchmark test cases simultaneously vary material thermal conductivity, plate dimensions, and boundary loading. This standalone technical report presents \textbf{Experiment Set 2}: a controlled mesh independence investigation in which material properties (\textbf{Aluminum 6061}, $k = 167.0\,\text{W/(m}\cdot\text{K)}$) and plate geometry ($L_x = 1.0\,\text{m} \times L_y = 0.6\,\text{m}$) are held strictly identical across three distinct thermal configurations (Setups F, G, and H), while the primary Quantity of Interest (QoI) is the continuous horizontal centerline temperature profile $T(x, L_y/2)$. Using a second-order central finite-difference solver with ghost-node Neumann boundary treatment across nine COMSOL Multiphysics--inspired structured mesh presets (\texttt{extremely\_coarse} to \texttt{extremely\_fine}), discrete centerline profiles are reconstructed onto the finest reference grid via $O(h_m^4)$ piecewise cubic splines (\texttt{scipy.interpolate.CubicSpline}) to avoid $O(h_m^2)$ linear-interpolation facet contamination. Under a strict $\varepsilon_{\text{tol}} = 0.1\%$ relative $L_\infty$ threshold applied simultaneously to consecutive-step changes and finest-reference deviations, the selected mesh-independent preset (\texttt{Indep.\ Preset}) shifts by \textbf{52.2$\times$ in total node count} and \textbf{57$\times$ in direct solve time} on the exact same Aluminum plate: Setup G (uniform internal source with mixed heating/cooling flux) converges earliest at \texttt{coarse} ($19 \times 13 = 247$ nodes, $1.72\,\text{ms}$, $e_{\text{ref},\infty} = 0.0683\%$); Setup F (source-free four-edge Dirichlet blending with corner temperature jumps) requires \texttt{normal} ($29 \times 19 = 551$ nodes, $4.27\,\text{ms}$, $e_{\text{ref},\infty} = 0.0549\%$); and Setup H (localized Gaussian hotspot of spread $\sigma = 0.055\,\text{m}$ on the centerline) requires \texttt{extremely\_fine} ($145 \times 89 = 12{,}905$ nodes, $98.04\,\text{ms}$, with \texttt{extra\_fine} reaching $e_{\text{ref},\infty} = 0.0508\%$ and consecutive step $\delta_{8,\infty} = 0.1068\%$). Furthermore, diagnostic source integration reveals that when grid spacing exceeds the Gaussian radius ($h_m / \sigma \approx 3.03$ on \texttt{extremely\_coarse}), nodal source aliasing inflates the discrete integrated power by $+35.6\%$ ($64.43\,\text{kW/m}$ vs.\ $47.52\,\text{kW/m}$) and over-predicts the centerline peak temperature by $57.52\%$ ($165.99\,^\circ\text{C}$ vs.\ $107.75\,^\circ\text{C}$), establishing the practical meshing rule $h_m \le \sigma / 2$.
+\end{abstract}
+
+\noindent\textbf{Keywords:} Mesh independence study; Centerline temperature profile; Aluminum 6061; Finite difference method; Cubic spline reconstruction; Gaussian heat source aliasing; Steady-state heat conduction.
+
+\tableofcontents
+\newpage
+
+\section*{Nomenclature}
+\addcontentsline{toc}{section}{Nomenclature}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{llp{9.0cm}}
+\toprule
+Symbol & Units & Physical / Mathematical Meaning \\
+\midrule
+$x, y$ & $\text{m}$ & Horizontal and vertical Cartesian coordinates across the plate \\
+$L_x, L_y$ & $\text{m}$ & Plate width ($1.0\,\text{m}$) and plate height ($0.6\,\text{m}$) \\
+$L_{\text{char}}$ & $\text{m}$ & Characteristic plate length, $\max(L_x, L_y) = 1.0\,\text{m}$ \\
+$\Omega, \partial\Omega$ & --- & Rectangular plate domain $[0, L_x] \times [0, L_y]$ and its boundary \\
+$T(x, y)$ & $^\circ\text{C}$ & Steady-state two-dimensional temperature field \\
+$T_{\text{cl}}(x)$ & $^\circ\text{C}$ & Exact continuous horizontal centerline profile, $T(x, L_y/2)$ \\
+$\widehat{T}_m(x)$ & $^\circ\text{C}$ & Cubic-spline-reconstructed centerline profile from preset $m$ on $\mathcal{X}_{\text{ref}}$ \\
+$T_{\text{ref}}(x)$ & $^\circ\text{C}$ & Finest-mesh (\texttt{extremely\_fine}, $m=9$) reference centerline profile \\
+$T_{\text{center}}$ & $^\circ\text{C}$ & Temperature at geometric plate center $(L_x/2, L_y/2)$ \\
+$T_{\text{cl},\max}, x_{\text{peak}}$ & $^\circ\text{C}, \text{m}$ & Peak temperature along horizontal centerline and its axial location \\
+$\bar{T}_{\text{cl}}$ & $^\circ\text{C}$ & Line-averaged horizontal centerline temperature \\
+$k$ & $\text{W/(m}\cdot\text{K)}$ & Isotropic thermal conductivity ($167.0\,\text{W/(m}\cdot\text{K)}$ for Aluminum 6061) \\
+$\rho, c_p$ & $\text{kg/m}^3, \text{J/(kg}\cdot\text{K)}$ & Mass density ($2700\,\text{kg/m}^3$) and specific heat capacity ($896\,\text{J/(kg}\cdot\text{K)}$) \\
+$Q(x, y), Q_0$ & $\text{W/m}^3$ & Total and uniform volumetric internal heat generation rates \\
+$A_g, \sigma_g, (x_{0,g}, y_{0,g})$ & $\text{W/m}^3, \text{m}, \text{m}$ & Peak amplitude, standard-deviation spread, and center of Gaussian source $g$ \\
+$\mathbf{q} = (q_x, q_y)$ & $\text{W/m}^2$ & Conductive heat flux vector and its Cartesian components \\
+$T_b, q_{\text{in}}$ & $^\circ\text{C}, \text{W/m}^2$ & Prescribed Dirichlet edge temperature and inward Neumann heat flux \\
+$\dot{Q}_{\text{boundary,in}}, \dot{Q}_{\text{source}}$ & $\text{W/m}$ & Net inward boundary heat rate and domain-integrated source power \\
+$m, m^*$ & --- & COMSOL preset index ($m \in \{1,\dots,9\}$) and selected \texttt{Indep.\ Preset} index \\
+$N_x, N_y, N$ & --- & Nodal counts along $x$, along $y$, and total nodes $N = N_x N_y$ \\
+$\Delta x, \Delta y, h_m$ & $\text{m}$ & Grid spacings along $x$, $y$, and effective spacing $h_m = \max(\Delta x, \Delta y)$ \\
+$\delta_{m,\infty}$ & $\%$ & Consecutive relative $L_\infty$ percentage change between presets $m-1$ and $m$ \\
+$e_{\text{ref},m,\infty}, e_{\text{ref},m,2}$ & $\%$ & Finest-reference relative $L_\infty$ (worst-point) and $L_2$ (RMS) centerline errors \\
+$\varepsilon_{\text{tol}}$ & $\%$ & Prescribed centerline mesh-independence tolerance ($0.1\%$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Introduction and Experimental Motivation}
+\label{sec:intro}
+
+Mesh independence verification is a mandatory step in computational heat transfer and structural thermoomechanics before numerical predictions can be trusted for engineering design \cite{roache1998,incropera2011}. In uncoupled linear thermoelasticity \cite{boley1997thermoelastic}, axial membrane forces and bending moments along the structural mid-plane of a rectangular plate are driven directly by the horizontal centerline temperature distribution $T(x, L_y/2)$ and its spatial curvature $\partial^2 T / \partial x^2$. Even when global domain averages such as the area-integrated mean temperature converge rapidly on coarse meshes, localized thermal gradients along the mid-plane can remain severely under-resolved.
+
+In the baseline multi-scenario study of this repository (Experiment Set 1, \texttt{configs/config\_A..E.yaml}), five test cases simultaneously varied the solid material (Copper C110, Stainless Steel 304, Aluminum 6061), plate dimensions, and boundary conditions while monitoring global scalar Quantities of Interest (QoIs). To isolate the pure numerical influence of \textbf{thermal boundary smoothness and volumetric source localization} without material or geometric confounding, \textbf{Experiment Set 2} introduces three controlled YAML configurations (\texttt{config\_F}, \texttt{config\_G}, and \texttt{config\_H}) under three strict experimental design rules:
+\begin{enumerate}
+    \item \textbf{Fixed Material Invariant}: Every configuration models an identical \textbf{Aluminum 6061} plate with isotropic thermal conductivity $k = 167.0\,\text{W/(m}\cdot\text{K)}$ ($\rho = 2700\,\text{kg/m}^3$, $c_p = 896\,\text{J/(kg}\cdot\text{K)}$).
+    \item \textbf{Fixed Geometric Invariant}: Every configuration uses the exact same rectangular domain $\Omega = [0, 1.0]\,\text{m} \times [0, 0.6]\,\text{m}$, ensuring that each of the nine COMSOL-style mesh presets generates the exact same nodal grid $(N_x, N_y)$ and grid spacings $(\Delta x, \Delta y)$ across all three setups.
+    \item \textbf{Continuous Functional QoI}: Mesh convergence is governed by the entire horizontal centerline profile $T_{\text{cl}}(x) = T(x, L_y/2)$ ($x \in [0, L_x]$), reconstructed via $O(h_m^4)$ cubic splines and evaluated under both worst-point ($L_\infty$) and root-mean-square ($L_2$) functional norms.
+\end{enumerate}
+
+\section{Governing Equations and Controlled Experimental Setups}
+\label{sec:math}
+
+\subsection{Steady-State Conduction Formulation}
+Consider an isotropic, homogeneous rectangular plate occupying $\Omega = [0, L_x] \times [0, L_y]$, where $x \in [0, L_x]$ and $y \in [0, L_y]$ denote the horizontal and vertical Cartesian coordinates [$\text{m}$], and $L_x = 1.0\,\text{m}$, $L_y = 0.6\,\text{m}$ are the plate width and height [$\text{m}$]. Under steady-state conditions with constant thermal conductivity $k > 0$ [$\text{W/(m}\cdot\text{K)}$], conservation of energy yields the two-dimensional elliptic Poisson equation \cite{incropera2011}:
+
+\begin{equation*}
+-k \left( \frac{\partial^2 T}{\partial x^2} + \frac{\partial^2 T}{\partial y^2} \right) = Q(x, y) \qquad \text{in } \Omega \tag{1} \label{eq:poisson}
+\end{equation*}
+
+where $T(x, y)$ is the steady-state temperature field [$^\circ\text{C}$] and $Q(x, y)$ is the internal volumetric heat generation rate [$\text{W/m}^3$]. In the solver (\texttt{src/heat\_solver.py}), $Q(x, y)$ is parameterized as the superposition of a uniform background source and $N_g$ localized two-dimensional Gaussian hotspots:
+
+\begin{equation*}
+Q(x, y) = Q_0 + \sum_{g=1}^{N_g} A_g \exp\!\left( -\frac{(x - x_{0,g})^2 + (y - y_{0,g})^2}{2\sigma_g^2} \right) \tag{2} \label{eq:heat_source}
+\end{equation*}
+
+where $Q_0$ is the spatially uniform volumetric heat generation rate [$\text{W/m}^3$], $N_g \ge 0$ is the integer number of Gaussian heat sources [dimensionless], $A_g$ is the peak volumetric power density at the center of Gaussian source $g$ [$\text{W/m}^3$], $(x_{0,g}, y_{0,g})$ are its center coordinates [$\text{m}$], and $\sigma_g > 0$ is its characteristic radial standard deviation [$\text{m}$].
+
+By Fourier's law, the conductive heat flux vector $\mathbf{q}(x, y)$ [$\text{W/m}^2$] is given by Eq.~\eqref{eq:fourier}:
+
+\begin{equation*}
+\mathbf{q}(x, y) = -k \nabla T = \left( q_x,\; q_y \right) = \left( -k\frac{\partial T}{\partial x},\; -k\frac{\partial T}{\partial y} \right) \tag{3} \label{eq:fourier}
+\end{equation*}
+
+where $q_x$ and $q_y$ are the horizontal and vertical conductive heat flux components [$\text{W/m}^2$], and $\nabla T = (\partial T/\partial x,\, \partial T/\partial y)$ is the temperature gradient [$\text{K/m}$]. Each of the four boundary edges $\partial\Omega = \Gamma_{\text{left}} \cup \Gamma_{\text{right}} \cup \Gamma_{\text{bottom}} \cup \Gamma_{\text{top}}$ carries either a Dirichlet fixed-temperature condition or a Neumann inward normal heat-flux condition:
+
+\begin{align*}
+T &= T_b && \text{on } \Gamma_D \tag{4.a} \label{eq:bc_d} \\
+k \frac{\partial T}{\partial n_{\text{out}}} &= -\mathbf{q} \cdot \mathbf{n}_{\text{out}} = q_{\text{in}} && \text{on } \Gamma_N \tag{4.b} \label{eq:bc_n}
+\end{align*}
+
+where $\Gamma_D$ and $\Gamma_N$ denote the Dirichlet and Neumann boundary segments of $\partial\Omega$, $T_b$ is the prescribed edge temperature [$^\circ\text{C}$], $\mathbf{n}_{\text{out}}$ is the outward-pointing unit normal vector [dimensionless], $\partial T / \partial n_{\text{out}} = \nabla T \cdot \mathbf{n}_{\text{out}}$ is the outward normal derivative [$\text{K/m}$], and $q_{\text{in}}$ is the prescribed inward conductive heat flux entering $\Omega$ [$\text{W/m}^2$] ($q_{\text{in}} > 0$ for boundary heating, $q_{\text{in}} < 0$ for boundary cooling, and $q_{\text{in}} = 0$ for adiabatic insulation).
+
+Integrating Eq.~\eqref{eq:poisson} over $\Omega$ and applying the Gauss divergence theorem with Eqs.~\eqref{eq:fourier} and \eqref{eq:bc_n} establishes the global steady-state integral energy balance per unit plate thickness [$\text{W/m}$]:
+
+\begin{equation*}
+R_E = \underbrace{\int_0^{L_y} \!\bigl[q_x(0, y) - q_x(L_x, y)\bigr]\,dy + \int_0^{L_x} \!\bigl[q_y(x, 0) - q_y(x, L_y)\bigr]\,dx}_{\dot{Q}_{\text{boundary,in}}} + \underbrace{\iint_\Omega Q(x, y)\,dx\,dy}_{\dot{Q}_{\text{source}}} = 0 \tag{5} \label{eq:energy_balance}
+\end{equation*}
+
+where $R_E$ is the global energy-balance residual [$\text{W/m}$], $\dot{Q}_{\text{boundary,in}}$ is the net heat transfer rate entering across $\partial\Omega$ [$\text{W/m}$], and $\dot{Q}_{\text{source}}$ is the domain-integrated volumetric heat generation rate [$\text{W/m}$].
+
+\subsection{Three Controlled Aluminum 6061 Configurations (Setups F, G, and H)}
+Table~\ref{tab:exp2_configs} summarizes the fixed material/geometric invariants and the controlled thermal loading variations across Setups F, G, and H, while Figure~\ref{fig:exp2_domains_all} illustrates their physical domains side by side with the horizontal QoI cut $y = L_y/2 = 0.30\,\text{m}$ highlighted.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Controlled same-material experimental matrix for Experiment Set 2. All three YAML configurations share \textbf{Aluminum 6061} ($k = 167.0\,\text{W/(m}\cdot\text{K)}$, $\rho = 2700\,\text{kg/m}^3$, $c_p = 896\,\text{J/(kg}\cdot\text{K)}$) and plate dimensions $L_x = 1.0\,\text{m}$, $L_y = 0.6\,\text{m}$ ($D = \text{Dirichlet}$, $N = \text{Neumann inward flux}$).}
+\label{tab:exp2_configs}
+\begin{tabular}{llp{4.3cm}p{5.2cm}}
+\toprule
+Setup & YAML File & Volumetric Source $Q(x, y)$ & Boundary Conditions ($L, R, T, B$) \\
+\midrule
+\textbf{Setup F} & \texttt{config\_F\_al\_smooth\_bcs} & $Q_0 = 0\,\text{W/m}^3$, $N_g = 0$ (Laplace conduction) & $L$: $D$ ($120\,^\circ\text{C}$), $R$: $D$ ($20\,^\circ\text{C}$), $T$: $D$ ($60\,^\circ\text{C}$), $B$: $D$ ($60\,^\circ\text{C}$) \\
+\addlinespace[3pt]
+\textbf{Setup G} & \texttt{config\_G\_al\_source\_and\_flux} & $Q_0 = 150{,}000\,\text{W/m}^3$, $N_g = 0$ (uniform Poisson heating) & $L$: $D$ ($40\,^\circ\text{C}$), $R$: $N$ ($-8{,}000\,\text{W/m}^2$), $T$: $D$ ($40\,^\circ\text{C}$), $B$: $N$ ($+12{,}000\,\text{W/m}^2$) \\
+\addlinespace[3pt]
+\textbf{Setup H} & \texttt{config\_H\_al\_centerline\_hotspot} & $Q_0 = 0$, $N_g = 1$ Gaussian: $A_1 = 2.5\times 10^6\,\text{W/m}^3$, $\sigma_1 = 0.055\,\text{m}$ at $(0.35, 0.30)\,\text{m}$ & $L$: $D$ ($25\,^\circ\text{C}$), $R$: $D$ ($25\,^\circ\text{C}$), $T$: $D$ ($25\,^\circ\text{C}$), $B$: $D$ ($25\,^\circ\text{C}$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/exp2_domains_comparison.png}
+\caption{Side-by-side physical domain schematics for Setups F, G, and H on the identical $1.0\,\text{m} \times 0.6\,\text{m}$ Aluminum 6061 plate, showing boundary conditions, internal heat-flux unit vectors, Gaussian $1\sigma$/$2\sigma$ hotspot footprints, and the horizontal centerline QoI cut $y = L_y/2 = 0.30\,\text{m}$.}
+\label{fig:exp2_domains_all}
+\end{figure}
+
+The three setups intentionally span three distinct regimes of spatial derivative behavior along $y = L_y/2$:
+\begin{itemize}
+    \item \textbf{Setup F (Boundary-Driven Harmonic Blending)}: Governed by Laplace's equation ($\nabla^2 T = 0$), the interior temperature field is infinitely differentiable ($C^\infty(\Omega)$), but discontinuous temperature jumps at all four corners ($120\,^\circ\text{C}$ vs.\ $60\,^\circ\text{C}$ on the left; $20\,^\circ\text{C}$ vs.\ $60\,^\circ\text{C}$ on the right) induce two-dimensional hyperbolic/trigonometric blending curvature along $y = 0.30\,\text{m}$.
+    \item \textbf{Setup G (Distributed Volumetric Generation + Mixed Fluxes)}: Combines uniform $Q_0 = 150\,\text{kW/m}^3$ generation with bottom strip heating ($q_{\text{in,bottom}} = +12\,\text{kW/m}^2$), right-edge active cooling ($q_{\text{in,right}} = -8\,\text{kW/m}^2$), and $40\,^\circ\text{C}$ heat sinks on the left and top edges. This exercises ghost-node Neumann edge and corner stencils while producing a smooth quadratic-like interior arch along $y = 0.30\,\text{m}$.
+    \item \textbf{Setup H (Localized Sub-Domain Gaussian Hotspot)}: Places an intense laser/power-electronics Gaussian source ($\sigma_1 = 0.055\,\text{m}$, $2\sigma_1$ diameter $= 0.110\,\text{m} = 0.11 L_x$) directly on the horizontal centerline at $(x_0, y_0) = (0.35, 0.30)\,\text{m}$, creating large fourth-order spatial derivatives $\partial^4 T / \partial x^4 \propto \sigma_1^{-4}$ that challenge coarse structured grids.
+\end{itemize}
+
+\section{Structured Discretization and Centerline QoI Error Methodology}
+\label{sec:methodology}
+
+\subsection{COMSOL-Style Structured Mesh Hierarchy and Exact Mid-Line Alignment}
+For each preset $m \in \{1, \dots, 9\}$, nodal counts $(N_{x,m}, N_{y,m})$ are determined automatically from the characteristic plate length $L_{\text{char}} = \max(L_x, L_y)$ using Eqs.~\eqref{eq:mesh_a}--\eqref{eq:mesh_c} (\texttt{src/config\_loader.py}):
+
+\begin{align*}
+h_{\text{target},m} &= \alpha_m \, \max(L_x, L_y) \tag{6.a} \label{eq:mesh_a} \\
+N_{x,m} &= \max\!\left(2,\; 2\left\lceil \frac{L_x}{2\,h_{\text{target},m}} \right\rceil\right) + 1, \qquad \Delta x_m = \frac{L_x}{N_{x,m} - 1} \tag{6.b} \label{eq:mesh_b} \\
+N_{y,m} &= \max\!\left(2,\; 2\left\lceil \frac{L_y}{2\,h_{\text{target},m}} \right\rceil\right) + 1, \qquad \Delta y_m = \frac{L_y}{N_{y,m} - 1} \tag{6.c} \label{eq:mesh_c}
+\end{align*}
+
+where $\alpha_m \in \{1/6, 1/8, 1/12, 1/18, 1/28, 1/44, 1/64, 1/96, 1/144\}$ is the dimensionless target element-size ratio for preset $m$, $h_{\text{target},m}$ is the target mesh spacing [$\text{m}$], $N_{x,m}$ and $N_{y,m}$ are the odd nodal counts along $x$ and $y$ [dimensionless], and $\Delta x_m, \Delta y_m$ are the resulting uniform grid spacings [$\text{m}$] with effective spacing $h_m = \max(\Delta x_m, \Delta y_m)$ [$\text{m}$].
+
+Crucially, because $N_{y,m} - 1$ is strictly even in Eq.~\eqref{eq:mesh_c}, the vertical index $j_{\text{mid},m} = (N_{y,m} - 1)/2$ lies at $y_{j_{\text{mid},m}} = j_{\text{mid},m}\Delta y_m = L_y / 2 = 0.30\,\text{m}$ \textbf{exactly on all nine presets}. Extracting the discrete horizontal centerline therefore requires \emph{zero} vertical interpolation on any mesh level. Table~\ref{tab:mesh_presets} lists the exact grid dimensions shared by Setups F, G, and H.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Structured finite-difference grid hierarchy generated for $L_x = 1.0\,\text{m}$, $L_y = 0.6\,\text{m}$ across all nine COMSOL sensitivity presets.}
+\label{tab:mesh_presets}
+\begin{tabular}{clrrrrrr}
+\toprule
+Index $m$ & Preset Name & Ratio $\alpha_m$ & $N_{x,m} \times N_{y,m}$ & Nodes $N_m$ & $\Delta x_m$ [$\text{m}$] & $\Delta y_m$ [$\text{m}$] & $h_m$ [$\text{m}$] \\
+\midrule
+1 & \texttt{extremely\_coarse} & $1/6$   & $7 \times 5$    & $35$     & $0.1667$ & $0.1500$ & $0.1667$ \\
+2 & \texttt{extra\_coarse}     & $1/8$   & $9 \times 7$    & $63$     & $0.1250$ & $0.1000$ & $0.1250$ \\
+3 & \texttt{coarser}           & $1/12$  & $13 \times 9$   & $117$    & $0.0833$ & $0.0750$ & $0.0833$ \\
+4 & \texttt{coarse}            & $1/18$  & $19 \times 13$  & $247$    & $0.0556$ & $0.0500$ & $0.0556$ \\
+5 & \texttt{normal}            & $1/28$  & $29 \times 19$  & $551$    & $0.0357$ & $0.0333$ & $0.0357$ \\
+6 & \texttt{fine}              & $1/44$  & $45 \times 29$  & $1{,}305$ & $0.0227$ & $0.0214$ & $0.0227$ \\
+7 & \texttt{finer}             & $1/64$  & $65 \times 41$  & $2{,}665$ & $0.0156$ & $0.0150$ & $0.0156$ \\
+8 & \texttt{extra\_fine}       & $1/96$  & $97 \times 59$  & $5{,}723$ & $0.0104$ & $0.0103$ & $0.0104$ \\
+9 & \texttt{extremely\_fine}   & $1/144$ & $145 \times 89$ & $12{,}905$& $0.0069$ & $0.0068$ & $0.0069$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At interior grid nodes $(i, j)$, Eq.~\eqref{eq:poisson} is discretized via the five-point second-order central finite-difference operator \cite{leveque2007}:
+
+\begin{equation*}
+-k \left( \frac{T_{i-1,j} - 2T_{i,j} + T_{i+1,j}}{\Delta x_m^2} + \frac{T_{i,j-1} - 2T_{i,j} + T_{i,j+1}}{\Delta y_m^2} \right) = Q(x_i, y_j) + \tau_{i,j}, \quad \tau_{i,j} = O(\Delta x_m^2 + \Delta y_m^2) \tag{7} \label{eq:fdm5}
+\end{equation*}
+
+where $T_{i,j}$ is the discrete nodal temperature at $(x_i, y_j)$ [$^\circ\text{C}$] and $\tau_{i,j} = -\frac{k}{12}(\Delta x_m^2 \partial^4 T/\partial x^4 + \Delta y_m^2 \partial^4 T/\partial y^4) + O(h_m^4)$ is the local truncation error [$\text{W/m}^3$]. On Neumann edges and Neumann--Neumann corners (active in Setup G at $(L_x, 0)$), centered ghost-node equations are algebraically eliminated against Eq.~\eqref{eq:fdm5} to retain global $O(h_m^2)$ accuracy, and the sparse CSR linear system is solved directly via SuperLU (\texttt{scipy.sparse.linalg.spsolve}) \cite{virtanen2020scipy} to machine precision ($r_{\text{rel}} < 4 \times 10^{-16}$).
+
+\subsection{Fourth-Order Cubic Spline Profile Reconstruction and Error Norms}
+While every preset shares the exact horizontal line $y = L_y/2$, two different presets $m$ and $m'$ have non-nested horizontal node sets $\{x_i^{(m)}\}_{i=0}^{N_{x,m}-1}$ (for example, $N_{x,4} = 19$ vs.\ $N_{x,9} = 145$). If coarse profiles were projected onto the finest reference coordinates $\mathcal{X}_{\text{ref}} = \{x_0^{(9)}, \dots, x_{N_{x,9}-1}^{(9)}\}$ using piecewise-linear interpolation, the $O(\Delta x_m^2)$ linear-interpolation error $\frac{1}{8}\Delta x_m^2 |\partial^2 T/\partial x^2|$ would be of the \emph{exact same asymptotic order} as the finite-difference solver error itself, introducing artificial polygonal-facet kinks.
+
+To prevent interpolation artifacts from contaminating the measured PDE discretization error, \texttt{run\_centerline\_mesh\_study} in \texttt{src/mesh\_study.py} reconstructs each discrete centerline vector $\{T_{i,j_{\text{mid},m}}^{(m)}\}_{i=0}^{N_{x,m}-1}$ using a $C^2$-continuous not-a-knot cubic spline $\widehat{T}_m(x)$ \cite{deboor1978splines,virtanen2020scipy}:
+
+\begin{equation*}
+\widehat{T}_m(x) = \mathcal{S}_3\!\left( \bigl\{x_i^{(m)},\; T_{i,j_{\text{mid},m}}^{(m)}\bigr\}_{i=0}^{N_{x,m}-1};\; x \right) = T_m(x, L_y/2) + O(\Delta x_m^4), \qquad x \in \mathcal{X}_{\text{ref}} \tag{8} \label{eq:spline}
+\end{equation*}
+
+where $\mathcal{S}_3(\cdot\,; x)$ denotes the piecewise cubic polynomial interpolant evaluated at reference node $x \in \mathcal{X}_{\text{ref}}$ [$^\circ\text{C}$] and $T_m(x, L_y/2)$ represents the underlying smooth continuum representation of the discrete $m$-th grid solution [$^\circ\text{C}$]. Because the spline reconstruction error decays as $O(\Delta x_m^4) \ll O(h_m^2)$, the discrepancy $\widehat{T}_m(x) - T_{\text{ref}}(x)$ isolates true second-order finite-difference error.
+
+Letting $T_{\text{ref}}(x) = \widehat{T}_9(x)$ denote the \texttt{extremely\_fine} reference centerline profile [$^\circ\text{C}$] and $\epsilon_0 = 10^{-12}\,^\circ\text{C}$ be a numerical zero-division guard, three dimensionless percentage profile metrics are evaluated via Eqs.~\eqref{eq:err_delta}--\eqref{eq:err_l2}:
+
+\begin{align*}
+\delta_{m,\infty} &= \frac{\max_{x \in \mathcal{X}_{\text{ref}}} \bigl|\widehat{T}_m(x) - \widehat{T}_{m-1}(x)\bigr|}{\max\!\bigl(\max_{x \in \mathcal{X}_{\text{ref}}} |\widehat{T}_m(x)|,\; \epsilon_0\bigr)} \times 100\% \qquad (m \ge 2) \tag{9.a} \label{eq:err_delta} \\
+e_{\text{ref},m,\infty} &= \frac{\max_{x \in \mathcal{X}_{\text{ref}}} \bigl|\widehat{T}_m(x) - T_{\text{ref}}(x)\bigr|}{\max\!\bigl(\max_{x \in \mathcal{X}_{\text{ref}}} |T_{\text{ref}}(x)|,\; \epsilon_0\bigr)} \times 100\% \tag{9.b} \label{eq:err_linf} \\
+e_{\text{ref},m,2} &= \frac{\sqrt{\frac{1}{L_x}\int_0^{L_x} \bigl[\widehat{T}_m(x) - T_{\text{ref}}(x)\bigr]^2\,dx}}{\max\!\left(\sqrt{\frac{1}{L_x}\int_0^{L_x} \bigl[T_{\text{ref}}(x)\bigr]^2\,dx},\; \epsilon_0\right)} \times 100\% \tag{9.c} \label{eq:err_l2}
+\end{align*}
+
+where $\delta_{m,\infty}$ is the consecutive-refinement relative $L_\infty$ change [$\%$], $e_{\text{ref},m,\infty}$ is the finest-reference relative $L_\infty$ (worst-point) centerline error [$\%$], and $e_{\text{ref},m,2}$ is the finest-reference relative $L_2$ (root-mean-square, trapezoidal-integrated on $\mathcal{X}_{\text{ref}}$) centerline error [$\%$]. In addition, three scalar centerline descriptors are recorded on each preset: the geometric center temperature $T_{\text{center},m} = T_m(L_x/2, L_y/2)$ [$^\circ\text{C}$], the spline-evaluated centerline maximum $T_{\text{cl},\max,m} = \max_{x \in \mathcal{X}_{\text{ref}}} \widehat{T}_m(x)$ [$^\circ\text{C}$] at axial coordinate $x_{\text{peak},m}$ [$\text{m}$], and the line-averaged centerline temperature $\bar{T}_{\text{cl},m}$ [$^\circ\text{C}$] defined on native nodes by trapezoidal quadrature in Eq.~\eqref{eq:tcl_mean}:
+
+\begin{equation*}
+\bar{T}_{\text{cl},m} = \frac{1}{L_x} \int_0^{L_x} T_m(x, L_y/2)\,dx \approx \frac{1}{L_x} \sum_{i=0}^{N_{x,m}-2} \frac{T_{i,j_{\text{mid},m}}^{(m)} + T_{i+1,j_{\text{mid},m}}^{(m)}}{2}\,\Delta x_m \tag{10} \label{eq:tcl_mean}
+\end{equation*}
+
+\subsection{Definition of Mesh-Independent Preset (\texttt{Indep.\ Preset})}
+Given a prescribed engineering tolerance $\varepsilon_{\text{tol}} = 0.1\%$, the recommended \textbf{Mesh-Independent Preset} index $m^*$ [dimensionless] is defined monotonically by Eq.~\eqref{eq:indep_def}:
+
+\begin{equation*}
+m^* = \min \Bigl\{\, m \in \{2, \dots, 9\} \;\Big|\; \delta_{k,\infty} \le \varepsilon_{\text{tol}} \;\text{ and }\; e_{\text{ref},k,\infty} \le \varepsilon_{\text{tol}} \quad \forall\, k \in \{m, \dots, 9\} \,\Bigr\} \tag{11} \label{eq:indep_def}
+\end{equation*}
+
+where $k$ scans all presets at or finer than $m$. Enforcing both $\delta_{k,\infty} \le \varepsilon_{\text{tol}}$ and $e_{\text{ref},k,\infty} \le \varepsilon_{\text{tol}}$ across the entire tail $k \ge m^*$ guarantees that the worst-point error anywhere along $y = L_y/2$ has permanently entered and remained inside the $0.1\%$ convergence band.
+
+\section{Per-Setup Thermal Physics and Centerline Convergence Results}
+\label{sec:per_setup}
+
+\subsection{Setup F: Source-Free Four-Edge Dirichlet Blending (\texttt{config\_F\_al\_smooth\_bcs})}
+Figure~\ref{fig:setup_F_domain} depicts the physical domain of Setup F, and Figure~\ref{fig:setup_F_2d} shows the converged two-dimensional temperature field $T(x, y)$ and conductive heat flux magnitude $|\mathbf{q}(x, y)|$ on \texttt{extremely\_fine}. Because the top and bottom edges are held at $60\,^\circ\text{C}$ while the left and right edges are held at $120\,^\circ\text{C}$ and $20\,^\circ\text{C}$, heat enters along the left edge and the right portions of the top/bottom edges, and exits into the cold right edge and the left portions of the top/bottom edges. Along the horizontal centerline $y = 0.30\,\text{m}$, $T(x, L_y/2)$ drops from $120.000\,^\circ\text{C}$ at $x = 0$ with an S-shaped inflection near the mid-section ($T_{\text{center}} = 61.845\,^\circ\text{C}$, slightly above the $60\,^\circ\text{C}$ top/bottom temperature because $120 + 20 = 140 > 2 \times 60$) down to $20.000\,^\circ\text{C}$ at $x = 1.0\,\text{m}$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/config_F_al_smooth_bcs_domain.png}
+\caption{Physical domain and boundary condition schematic for Setup F (\texttt{config\_F\_al\_smooth\_bcs}).}
+\label{fig:setup_F_domain}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/config_F_al_smooth_bcs_field_and_flux.png}
+\caption{Setup F converged (\texttt{extremely\_fine}, $145 \times 89$) steady-state temperature contours $T(x, y)$ (left) and conductive heat-flux magnitude $|\mathbf{q}(x, y)|$ with unit heat-flow vectors (right). Peak corner flux reaches $1.545\,\text{MW/m}^2$ at the discontinuous $(0,0)$ and $(0, L_y)$ Dirichlet junctions.}
+\label{fig:setup_F_2d}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/config_F_al_smooth_bcs_centerline_study.png}
+\caption{Setup F horizontal centerline profile $T_m(x, L_y/2)$ with near-left-boundary curvature zoom (left) and semilog pointwise error $|\widehat{T}_m(x) - T_{\text{ref}}(x)|$ across presets $m = 1 \dots 8$ (right).}
+\label{fig:setup_F_cl}
+\end{figure}
+
+Table~\ref{tab:setup_F} reports all nine presets for Setup F. As revealed by the right panel of Figure~\ref{fig:setup_F_cl}, pointwise discretization error along $y = 0.30\,\text{m}$ concentrates into two symmetric boundary-blending lobes around $x \approx 0.10\,\text{m}$ (stronger lobe, driven by the $60\,^\circ\text{C}$ jump $|120 - 60|$ at the left corners) and $x \approx 0.90\,\text{m}$ (weaker lobe, driven by the $40\,^\circ\text{C}$ jump $|20 - 60|$ at the right corners), separated by a sharp V-shaped error zero-crossing at $x \approx 0.30\,\text{m}$ where $\partial^4 T / \partial x^4$ changes sign. On \texttt{coarse} ($19 \times 13$), the left error lobe slightly exceeds the $0.1\%$ threshold ($e_{\text{ref},4,\infty} = 0.1255\%$, or $0.151\,^\circ\text{C}$). Stepping to \textbf{\texttt{normal}} ($29 \times 19 = 551$ nodes, $4.27\,\text{ms}$) lowers both metrics below $0.1\%$ ($\delta_{5,\infty} = 0.0707\%$, $e_{\text{ref},5,\infty} = 0.0549\%$, $e_{\text{ref},5,2} = 0.0429\%$), establishing \texttt{normal} as Setup F's \texttt{Indep.\ Preset}.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Horizontal centerline $T(x, L_y/2)$ mesh convergence table for \textbf{Setup F} (\texttt{config\_F\_al\_smooth\_bcs}, Aluminum 6061, $\varepsilon_{\text{tol}} = 0.1\%$). Asterisk ($*$) marks \texttt{Indep.\ Preset}.}
+\label{tab:setup_F}
+\begin{tabular}{llrrrrrrr}
+\toprule
+Preset & Grid & Nodes & $h_m$ [$\text{m}$] & $T_{\text{center}}$ [$^\circ\text{C}$] & $\bar{T}_{\text{cl}}$ [$^\circ\text{C}$] & $\delta_{m,\infty}$ [$\%$] & $e_{\text{ref},m,\infty}$ [$\%$] & $e_{\text{ref},m,2}$ [$\%$] \\
+\midrule
+\texttt{extremely\_coarse} & $7\times 5$    & $35$     & $0.1667$ & $61.9890$ & $64.5880$ & ---       & $1.0191$ & $0.7634$ \\
+\texttt{extra\_coarse}     & $9\times 7$    & $63$     & $0.1250$ & $61.9296$ & $64.5058$ & $0.4524$  & $0.5890$ & $0.4172$ \\
+\texttt{coarser}           & $13\times 9$   & $117$    & $0.0833$ & $61.8848$ & $64.4430$ & $0.3180$  & $0.2710$ & $0.2202$ \\
+\texttt{coarse}            & $19\times 13$  & $247$    & $0.0556$ & $61.8629$ & $64.4203$ & $0.1638$  & $0.1255$ & $0.0985$ \\
+\texttt{normal} $*$        & $29\times 19$  & $551$    & $0.0357$ & $61.8523$ & $64.4100$ & $0.0707$  & $0.0549$ & $0.0429$ \\
+\texttt{fine}              & $45\times 29$  & $1{,}305$ & $0.0227$ & $61.8477$ & $64.4059$ & $0.0336$  & $0.0213$ & $0.0167$ \\
+\texttt{finer}             & $65\times 41$  & $2{,}665$ & $0.0156$ & $61.8460$ & $64.4045$ & $0.0121$  & $0.0092$ & $0.0072$ \\
+\texttt{extra\_fine}       & $97\times 59$  & $5{,}723$ & $0.0104$ & $61.8452$ & $64.4038$ & $0.0061$  & $0.0031$ & $0.0024$ \\
+\texttt{extremely\_fine}   & $145\times 89$ & $12{,}905$& $0.0069$ & $61.8448$ & $64.4035$ & $0.0031$  & $0.0000$ & $0.0000$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Setup G: Uniform Generation with Mixed Heating/Cooling Fluxes (\texttt{config\_G\_al\_source\_and\_flux})}
+Figures~\ref{fig:setup_G_domain}--\ref{fig:setup_G_cl} and Table~\ref{tab:setup_G} present the results for Setup G. Uniform internal heat generation ($Q_0 = 150\,\text{kW/m}^3$, injecting $\dot{Q}_{\text{source}} = Q_0 L_x L_y = 90.000\,\text{kW/m}$) combined with bottom Neumann heating ($+12\,\text{kW/m}^2$) elevates the lower-right region of the plate to a 2D maximum of $198.495\,^\circ\text{C}$, while right-edge cooling ($-8\,\text{kW/m}^2$) bends the horizontal centerline profile downward near $x = 1.0\,\text{m}$, forming a smooth interior peak of $T_{\text{cl},\max} = 149.316\,^\circ\text{C}$ at $x_{\text{peak}} = 0.806\,\text{m}$. On \texttt{extremely\_fine}, the global integral energy imbalance Eq.~\eqref{eq:energy_balance} is just $R_E = +2.90\,\text{W/m}$ out of $90{,}000\,\text{W/m}$ ($0.0032\%$).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/config_G_al_source_and_flux_domain.png}
+\caption{Physical domain and mixed Dirichlet/Neumann boundary schematic for Setup G (\texttt{config\_G\_al\_source\_and\_flux}).}
+\label{fig:setup_G_domain}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/config_G_al_source_and_flux_field_and_flux.png}
+\caption{Setup G converged (\texttt{extremely\_fine}, $145 \times 89$) steady-state temperature contours $T(x, y)$ (left) and conductive heat-flux magnitude $|\mathbf{q}(x, y)|$ (right).}
+\label{fig:setup_G_2d}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/config_G_al_source_and_flux_centerline_study.png}
+\caption{Setup G horizontal centerline profile $T_m(x, L_y/2)$ with peak-arch zoom near $x \in [0.72, 0.90]\,\text{m}$ (left) and semilog pointwise error $|\widehat{T}_m(x) - T_{\text{ref}}(x)|$ (right).}
+\label{fig:setup_G_cl}
+\end{figure}
+
+Remarkably, even though Setup G contains volumetric heat generation, two Neumann flux edges, and a Neumann--Neumann corner at $(1.0, 0.0)$, it achieves mesh independence \textbf{earlier than Setup F}, converging at \textbf{\texttt{coarse}} ($19 \times 13 = 247$ nodes, $1.72\,\text{ms}$, $\delta_{4,\infty} = 0.0862\%$, $e_{\text{ref},4,\infty} = 0.0683\%$, $e_{\text{ref},4,2} = 0.0608\%$). Two mathematical factors explain this behavior:
+\begin{enumerate}
+    \item Along the two Dirichlet edges ($x = 0$ and $y = L_y$), the prescribed temperature is identical ($40\,^\circ\text{C}$), eliminating any Dirichlet--Dirichlet corner jump at $(0, L_y)$.
+    \item A purely quadratic polynomial $T \propto x^2 + y^2$ has zero fourth derivative ($\partial^4 T / \partial x^4 = \partial^4 T / \partial y^4 = 0$), which causes the leading truncation error in Eq.~\eqref{eq:fdm5} to vanish identically for the one-dimensional parabolic component of $Q_0$; only the mild 2D harmonic cross-coupling contributes to $\tau_{i,j}$, producing the flat, uniform pointwise error curves seen in Figure~\ref{fig:setup_G_cl} (right). Meanwhile, non-zero errors at $x = 1.0\,\text{m}$ converge cleanly in parallel with the interior, confirming exact second-order accuracy of the ghost-node Neumann right boundary.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Horizontal centerline $T(x, L_y/2)$ mesh convergence table for \textbf{Setup G} (\texttt{config\_G\_al\_source\_and\_flux}, Aluminum 6061, $\varepsilon_{\text{tol}} = 0.1\%$). Asterisk ($*$) marks \texttt{Indep.\ Preset}.}
+\label{tab:setup_G}
+\begin{tabular}{llrrrrrrr}
+\toprule
+Preset & Grid & Nodes & $h_m$ [$\text{m}$] & $T_{\text{center}}$ [$^\circ\text{C}$] & $T_{\text{cl},\max}$ [$^\circ\text{C}$] & $\delta_{m,\infty}$ [$\%$] & $e_{\text{ref},m,\infty}$ [$\%$] & $e_{\text{ref},m,2}$ [$\%$] \\
+\midrule
+\texttt{extremely\_coarse} & $7\times 5$    & $35$     & $0.1667$ & $136.6278$ & $148.7480$ & ---       & $0.6093$ & $0.5482$ \\
+\texttt{extra\_coarse}     & $9\times 7$    & $63$     & $0.1250$ & $137.0666$ & $149.0416$ & $0.3023$  & $0.3077$ & $0.2734$ \\
+\texttt{coarser}           & $13\times 9$   & $117$    & $0.0833$ & $137.2884$ & $149.1740$ & $0.1536$  & $0.1544$ & $0.1377$ \\
+\texttt{coarse} $*$        & $19\times 13$  & $247$    & $0.0556$ & $137.4129$ & $149.2539$ & $0.0862$  & $0.0683$ & $0.0608$ \\
+\texttt{normal}            & $29\times 19$  & $551$    & $0.0357$ & $137.4699$ & $149.2900$ & $0.0396$  & $0.0287$ & $0.0256$ \\
+\texttt{fine}              & $45\times 29$  & $1{,}305$ & $0.0227$ & $137.4953$ & $149.3062$ & $0.0177$  & $0.0111$ & $0.0099$ \\
+\texttt{finer}             & $65\times 41$  & $2{,}665$ & $0.0156$ & $137.5045$ & $149.3120$ & $0.0063$  & $0.0047$ & $0.0042$ \\
+\texttt{extra\_fine}       & $97\times 59$  & $5{,}723$ & $0.0104$ & $137.5091$ & $149.3149$ & $0.0032$  & $0.0015$ & $0.0014$ \\
+\texttt{extremely\_fine}   & $145\times 89$ & $12{,}905$& $0.0069$ & $137.5113$ & $149.3163$ & $0.0015$  & $0.0000$ & $0.0000$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Setup H: Localized Centerline Gaussian Hotspot (\texttt{config\_H\_al\_centerline\_hotspot})}
+Figures~\ref{fig:setup_H_domain}--\ref{fig:setup_H_cl} and Table~\ref{tab:setup_H} detail Setup H, where all four boundaries are cooled to $25\,^\circ\text{C}$ and a concentrated Gaussian heat source ($A_1 = 2.5\,\text{MW/m}^3$, $\sigma_1 = 0.055\,\text{m}$) acts at $(x_0, y_0) = (0.35, 0.30)\,\text{m}$. Because $x_0 = 0.35\,\text{m}$ is closer to the left $25\,^\circ\text{C}$ sink than the right $25\,^\circ\text{C}$ sink, asymmetric heat drainage shifts the converged temperature crest slightly rightward to $x_{\text{peak}} = 0.354\,\text{m}$ with $T_{\text{cl},\max} = 107.750\,^\circ\text{C}$ and radial conductive flux peaking at $|\mathbf{q}|_{\max} = 64.291\,\text{kW/m}^2$ on a ring surrounding the source core.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/config_H_al_centerline_hotspot_domain.png}
+\caption{Physical domain schematic for Setup H (\texttt{config\_H\_al\_centerline\_hotspot}), highlighting the $1\sigma$ ($0.055\,\text{m}$) and $2\sigma$ ($0.110\,\text{m}$) Gaussian hotspot rings directly on $y = L_y/2$.}
+\label{fig:setup_H_domain}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/config_H_al_centerline_hotspot_field_and_flux.png}
+\caption{Setup H converged (\texttt{extremely\_fine}, $145 \times 89$) steady-state temperature contours $T(x, y)$ (left) and radial outward heat-flux magnitude $|\mathbf{q}(x, y)|$ (right).}
+\label{fig:setup_H_2d}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/config_H_al_centerline_hotspot_centerline_study.png}
+\caption{Setup H horizontal centerline profile $T_m(x, L_y/2)$ with peak-zone zoom for \texttt{coarse}--\texttt{extremely\_fine} (left) and semilog pointwise error $|\widehat{T}_m(x) - T_{\text{ref}}(x)|$ (right), illustrating concentrated error directly over the Gaussian core $x \in [0.25, 0.45]\,\text{m}$.}
+\label{fig:setup_H_cl}
+\end{figure}
+
+Table~\ref{tab:setup_H} shows dramatically slower coarse-grid convergence than Setups F and G:
+\begin{itemize}
+    \item On \texttt{extremely\_coarse} ($7 \times 5$, $h_1 = 0.1667\,\text{m}$), the centerline peak is severely over-predicted at $165.989\,^\circ\text{C}$ ($e_{\text{ref},1,\infty} = 57.5159\%$, $e_{\text{ref},1,2} = 44.8883\%$).
+    \item Even at \texttt{normal} ($29 \times 19$, where Setup F is already converged), Setup H still carries a $0.9871\%$ ($1.064\,^\circ\text{C}$) peak error.
+    \item At \texttt{extra\_fine} ($97 \times 59 = 5{,}723$ nodes), the reference error drops inside tolerance ($e_{\text{ref},8,\infty} = 0.0508\%$, $e_{\text{ref},8,2} = 0.0282\%$), but the consecutive step from \texttt{finer} to \texttt{extra\_fine} is $\delta_{8,\infty} = 0.1068\%$---exceeding $\varepsilon_{\text{tol}} = 0.1\%$ by $0.0068\%$. Consequently, Eq.~\eqref{eq:indep_def} selects \textbf{\texttt{extremely\_fine}} ($145 \times 89 = 12{,}905$ nodes, $\delta_{9,\infty} = 0.0508\%$) as the strict $0.1\%$ \texttt{Indep.\ Preset}. (Note: if only $e_{\text{ref},m,\infty} \le 0.1\%$ or an RMS norm $e_{\text{ref},m,2} \le 0.1\%$ is required, \texttt{extra\_fine} or \texttt{finer} suffices, respectively.)
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Horizontal centerline $T(x, L_y/2)$ mesh convergence table for \textbf{Setup H} (\texttt{config\_H\_al\_centerline\_hotspot}, Aluminum 6061, $\varepsilon_{\text{tol}} = 0.1\%$). Asterisk ($*$) marks \texttt{Indep.\ Preset}.}
+\label{tab:setup_H}
+\begin{tabular}{llrrrrrrr}
+\toprule
+Preset & Grid & Nodes & $h_m$ [$\text{m}$] & $T_{\text{center}}$ [$^\circ\text{C}$] & $T_{\text{cl},\max}$ [$^\circ\text{C}$] & $\delta_{m,\infty}$ [$\%$] & $e_{\text{ref},m,\infty}$ [$\%$] & $e_{\text{ref},m,2}$ [$\%$] \\
+\midrule
+\texttt{extremely\_coarse} & $7\times 5$    & $35$     & $0.1667$ & $80.5814$ & $165.9895$ & ---       & $57.5159$ & $44.8883$ \\
+\texttt{extra\_coarse}     & $9\times 7$    & $63$     & $0.1250$ & $70.5879$ & $122.5572$ & $47.3908$ & $16.2985$ & $9.5445$ \\
+\texttt{coarser}           & $13\times 9$   & $117$    & $0.0833$ & $68.4298$ & $113.7938$ & $12.7536$ & $6.0413$  & $3.1975$ \\
+\texttt{coarse}            & $19\times 13$  & $247$    & $0.0556$ & $68.2618$ & $110.2259$ & $3.6603$  & $2.3748$  & $1.2966$ \\
+\texttt{normal}            & $29\times 19$  & $551$    & $0.0357$ & $68.2280$ & $108.8139$ & $1.4187$  & $0.9871$  & $0.5340$ \\
+\texttt{fine}              & $45\times 29$  & $1{,}305$ & $0.0227$ & $68.2034$ & $108.1495$ & $0.6143$  & $0.3719$  & $0.2033$ \\
+\texttt{finer}             & $65\times 41$  & $2{,}665$ & $0.0156$ & $68.1950$ & $107.9196$ & $0.2140$  & $0.1576$  & $0.0865$ \\
+\texttt{extra\_fine}       & $97\times 59$  & $5{,}723$ & $0.0104$ & $68.1906$ & $107.8049$ & $0.1068$  & $0.0508$  & $0.0282$ \\
+\texttt{extremely\_fine} $*$& $145\times 89$& $12{,}905$& $0.0069$ & $68.1872$ & $107.7502$ & $0.0508$  & $0.0000$  & $0.0000$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Cross-Setup Comparative Synthesis and Physical Mechanisms}
+\label{sec:comparative}
+
+\subsection{Asymptotic Convergence Slopes and Scalar QoI Plateaus}
+Figure~\ref{fig:exp2_conv} compares the log-log decay of $e_{\text{ref},m,\infty}$, $\delta_{m,\infty}$, and $e_{\text{ref},m,2}$ against effective spacing $h_m$, while Figure~\ref{fig:exp2_plateaus} tracks the plateauing of $T_{\text{center}}$, $T_{\text{cl},\max}$, and $\bar{T}_{\text{cl}}$ across all nine presets. Table~\ref{tab:exp2_summary} consolidates the cross-setup benchmark metrics.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/exp2_convergence_linf_l2.png}
+\caption{Cross-setup log-log convergence of (a) relative $L_\infty$ centerline error $e_{\text{ref},m,\infty}$ (solid) and consecutive step $\delta_{m,\infty}$ (dotted), and (b) relative RMS $L_2$ centerline error $e_{\text{ref},m,2}$ versus effective grid spacing $h_m = \max(\Delta x_m, \Delta y_m)$. Stars ($\star$) denote \texttt{Indep.\ Preset} for Setups G and F.}
+\label{fig:exp2_conv}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/exp2_qoi_plateaus.png}
+\caption{Evolution of scalar centerline descriptors across presets $m = 1 \dots 9$: (a) plate center temperature $T(L_x/2, L_y/2)$, (b) centerline maximum $T_{\text{cl},\max}$, and (c) line-averaged centerline temperature $\bar{T}_{\text{cl}}$.}
+\label{fig:exp2_plateaus}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Cross-setup synthesis on the identical Aluminum 6061 plate ($1.0\,\text{m} \times 0.6\,\text{m}$, $\varepsilon_{\text{tol}} = 0.1\%$). Observed slopes $p_\infty$ and $p_2$ are least-squares log-log fits across presets $m = 5 \dots 8$ (\texttt{normal}--\texttt{extra\_fine}) relative to the finite reference $m = 9$.}
+\label{tab:exp2_summary}
+\begin{tabular}{llrrrrrrr}
+\toprule
+Setup & \texttt{Indep.\ Preset} & Grid & Nodes & Time [$\text{ms}$] & $T_{\text{cl},\max}^{\text{ref}}$ [$^\circ\text{C}$] & $e_{\text{ref},m^*,\infty}$ [$\%$] & Slope $p_\infty$ & Slope $p_2$ \\
+\midrule
+\textbf{Setup G} & \texttt{coarse}          & $19\times 13$  & $247$     & $1.72$  & $149.316$ & $0.0683$ & $2.36$ & $2.36$ \\
+\textbf{Setup F} & \texttt{normal}          & $29\times 19$  & $551$     & $4.27$  & $120.000$ & $0.0549$ & $2.33$ & $2.32$ \\
+\textbf{Setup H} & \texttt{extremely\_fine} & $145\times 89$ & $12{,}905$& $98.04$ & $107.750$ & $0.0000$ & $2.39$ & $2.37$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Once inside the asymptotic regime ($m \ge 5$), all three curves in Figure~\ref{fig:exp2_conv} run strictly parallel to the theoretical $O(h_m^2)$ guide line, shifting vertically in proportion to the magnitude of $\|\partial^4 T / \partial x^4 + \partial^4 T / \partial y^4\|_\infty$ in Eq.~\eqref{eq:fdm5}. Note that the apparent log-log slope $p \approx 2.33\text{--}2.39$ across $m = 5 \dots 8$ is slightly steeper than $2.00$ simply because error is measured against the finite reference grid $h_9$ rather than $h \to 0$: for an exact second-order expansion $T_m = T_{\text{exact}} + C h_m^2$, $|T_8 - T_9| = |C|(h_8^2 - h_9^2) = 0.556\,|C|h_8^2$ since $(h_9 / h_8)^2 = (96 / 144)^2 = 4/9$, which pulls the $m = 8$ point downward on a log-log plot just as predicted by Richardson extrapolation theory \cite{roache1998}. Confirming this directly, comparing consecutive step differences $\delta_{7,\infty} / \delta_{9,\infty}$ across constant grid-doubling ratios recovers $O(h_m^2)$ asymptotic behavior across all three setups.
+
+\subsection{Why Setup H Overshoots on Coarse Grids: Gaussian Source Aliasing}
+A striking physical feature in Figure~\ref{fig:exp2_plateaus}(b) and Table~\ref{tab:setup_H} is that coarse grids in Setup H \emph{over-predict} rather than clip the centerline peak ($165.989\,^\circ\text{C}$ on \texttt{extremely\_coarse} vs.\ $107.750\,^\circ\text{C}$ converged). For an unbounded domain (or when the source core lies $> 5\sigma_1$ inside $\partial\Omega$, as $(0.35, 0.30)\,\text{m}$ is $5.45\sigma_1$ from the top/bottom edges and $6.36\sigma_1$ from the left edge), the exact integrated source power $\dot{Q}_{\text{gauss},\infty}$ [$\text{W/m}$] of a 2D Gaussian source in Eq.~\eqref{eq:heat_source} is given analytically by Eq.~\eqref{eq:gauss_power}:
+
+\begin{equation*}
+\dot{Q}_{\text{gauss},\infty} = \int_{-\infty}^{\infty}\!\int_{-\infty}^{\infty} A_1 \exp\!\left(-\frac{(x - x_0)^2 + (y - y_0)^2}{2\sigma_1^2}\right) dx\,dy = 2\pi A_1 \sigma_1^2 \tag{12} \label{eq:gauss_power}
+\end{equation*}
+
+Substituting $A_1 = 2.5 \times 10^6\,\text{W/m}^3$ and $\sigma_1 = 0.055\,\text{m}$ into Eq.~\eqref{eq:gauss_power} yields $\dot{Q}_{\text{gauss},\infty} = 2\pi (2.5 \times 10^6)(0.055)^2 = 47{,}516.59\,\text{W/m}$ ($47.517\,\text{kW/m}$), matching the \texttt{extremely\_fine} numerical integral in Table~\ref{tab:aliasing_H} to seven significant digits.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/exp2_aliasing_setup_H.png}
+\caption{Diagnostic analysis of coarse-grid Gaussian source aliasing in Setup H: (a) nodal sampling of $Q(x, L_y/2)$ on \texttt{extremely\_coarse}, \texttt{coarser}, and \texttt{normal} relative to the $\pm 1\sigma_1$ source core; (b) discrete domain-integrated source power $\dot{Q}_{\text{source},m}$ and centerline peak temperature $T_{\text{cl},\max,m}$ across presets $m = 1 \dots 9$.}
+\label{fig:exp2_aliasing}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Resolution ratio $h_m / \sigma_1$, discrete trapezoidal source power $\dot{Q}_{\text{source},m}$, power aliasing error, and resulting centerline peak temperature $T_{\text{cl},\max,m}$ in Setup H ($\sigma_1 = 0.055\,\text{m}$, exact $\dot{Q}_{\text{source}} = 47.517\,\text{kW/m}$).}
+\label{tab:aliasing_H}
+\begin{tabular}{llrrrrr}
+\toprule
+Preset & Grid & $h_m / \sigma_1$ & $\dot{Q}_{\text{source},m}$ [$\text{kW/m}$] & Power Bias [$\%$] & $T_{\text{cl},\max,m}$ [$^\circ\text{C}$] & $e_{\text{ref},m,\infty}$ [$\%$] \\
+\midrule
+\texttt{extremely\_coarse} & $7\times 5$    & $3.03$ & $64.435$ & $+35.60$ & $165.989$ & $57.5159$ \\
+\texttt{extra\_coarse}     & $9\times 7$    & $2.27$ & $48.405$ & $+1.87$  & $122.557$ & $16.2985$ \\
+\texttt{coarser}           & $13\times 9$   & $1.52$ & $47.524$ & $+0.02$  & $113.794$ & $6.0413$ \\
+\texttt{coarse}            & $19\times 13$  & $1.01$ & $47.517$ & $0.00$   & $110.226$ & $2.3748$ \\
+\texttt{normal}            & $29\times 19$  & $0.65$ & $47.517$ & $0.00$   & $108.814$ & $0.9871$ \\
+\texttt{fine}              & $45\times 29$  & $0.41$ & $47.517$ & $0.00$   & $108.149$ & $0.3719$ \\
+\texttt{finer}             & $65\times 41$  & $0.28$ & $47.517$ & $0.00$   & $107.920$ & $0.1576$ \\
+\texttt{extra\_fine}       & $97\times 59$  & $0.19$ & $47.517$ & $0.00$   & $107.805$ & $0.0508$ \\
+\texttt{extremely\_fine}   & $145\times 89$ & $0.13$ & $47.517$ & $0.00$   & $107.750$ & $0.0000$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As shown in Figure~\ref{fig:exp2_aliasing} and Table~\ref{tab:aliasing_H}, on \texttt{extremely\_coarse} ($7 \times 5$, $\Delta x_1 = 0.1667\,\text{m} \approx 3.03\sigma_1$, $\Delta y_1 = 0.1500\,\text{m} \approx 2.73\sigma_1$), grid node $(x_2, y_2) = (0.3333, 0.3000)\,\text{m}$ happens to fall just $0.0167\,\text{m}$ ($0.30\sigma_1$) from the Gaussian center $(0.35, 0.30)\,\text{m}$, sampling $Q_{2,2} = 2.388\,\text{MW/m}^3$, whereas all neighboring nodes lie $\ge 2.7\sigma_1$ away where $Q \approx 0$. In the finite-difference stencil Eq.~\eqref{eq:fdm5}, this single near-peak value effectively acts across an entire $\Delta x_1 \times \Delta y_1 = 0.0250\,\text{m}^2$ control cell, injecting $\dot{Q}_{\text{source},1} = 64.435\,\text{kW/m}$ (\textbf{$+35.60\%$ excess thermal power}) and producing a sharp triangular spike of $165.989\,^\circ\text{C}$. Conversely, had $(x_0, y_0)$ fallen midway between coarse grid nodes on $7 \times 5$, every node would have missed the core and severely \emph{under-predicted} both power and temperature. Once $h_m / \sigma_1 \lesssim 1.0$ (\texttt{coarse}), total integrated source power converges to $47.517\,\text{kW/m}$, and once $h_m / \sigma_1 \le 0.5$ (\texttt{fine} and finer, placing $\ge 4$ grid intervals across the $2\sigma_1$ core), local curvature truncation error enters clean $O(h_m^2)$ decay.
+
+\subsection{Computational Cost vs.\ Accuracy Frontier and Practical Impact of \texttt{Indep.\ Preset}}
+Figure~\ref{fig:exp2_cost} illustrates the scaling of grid node count $N_m$ and direct SuperLU solve time alongside the Pareto frontier of centerline accuracy $e_{\text{ref},m,\infty}$ versus node count.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/exp2_cost_vs_accuracy.png}
+\caption{Computational cost and efficiency analysis: (a) total structured grid nodes $N_m = N_{x,m} N_{y,m}$ and mean wall-clock SuperLU solve time across presets; (b) accuracy-versus-node-count Pareto frontier showing the $52.2\times$ nodal span between \texttt{Indep.\ Preset} of Setup G (\texttt{coarse}, $247$ nodes) and Setup H (\texttt{extremely\_fine}, $12{,}905$ nodes).}
+\label{fig:exp2_cost}
+\end{figure}
+
+Identifying \texttt{Indep.\ Preset} directly governs production simulation reliability and computational budget:
+\begin{enumerate}
+    \item \textbf{Eliminating Blind Mesh Reuse Across Setups of the Same Material}: Assuming that a mesh verified on one Aluminum 6061 setup (\texttt{coarse}, $247$ nodes from Setup G) remains valid for another Aluminum 6061 setup (Setup H) introduces a $2.37\%$ ($2.48\,^\circ\text{C}$) centerline peak error---more than $23\times$ larger than the $0.1\%$ engineering tolerance.
+    \item \textbf{Avoiding Over-Meshing Penalties in Parametric Sweeps}: Conversely, applying Setup H's \texttt{extremely\_fine} grid ($12{,}905$ nodes, $98\,\text{ms}$) to 1,000 parametric design evaluations or transient/thermoelastic coupling steps of Setup G would consume $\sim 98\,\text{s}$ instead of $\sim 1.7\,\text{s}$ (\textbf{$57\times$ slower}, $52.2\times$ more memory/DOFs) for less than $0.068\%$ improvement in centerline temperature.
+\end{enumerate}
+
+\section{Conclusions}
+\label{sec:conclusions}
+
+This standalone investigation (Experiment Set 2) isolated the influence of thermal boundary and source configuration on horizontal centerline $T(x, L_y/2)$ mesh convergence while holding material properties (\textbf{Aluminum 6061}, $k = 167.0\,\text{W/(m}\cdot\text{K)}$) and plate geometry ($1.0\,\text{m} \times 0.6\,\text{m}$) invariant:
+\begin{enumerate}
+    \item \textbf{Mesh Independence Is Dictated by Spatial Fourth-Derivative Scales, Not Material Alone}: Across the exact same Aluminum 6061 plate and $\varepsilon_{\text{tol}} = 0.1\%$ threshold, \texttt{Indep.\ Preset} shifts from \texttt{coarse} ($19 \times 13 = 247$ nodes, Setup G) to \texttt{normal} ($29 \times 19 = 551$ nodes, Setup F) to \texttt{extremely\_fine} ($145 \times 89 = 12{,}905$ nodes, Setup H; \texttt{extra\_fine} achieves $e_{\text{ref},\infty} = 0.0508\%$ with $\delta_{8,\infty} = 0.1068\%$).
+    \item \textbf{Cubic Spline Reconstruction Preserves True $O(h_m^2)$ Convergence Diagnostics}: Reconstructing non-nested centerline node sets onto $\mathcal{X}_{\text{ref}}$ via $O(\Delta x_m^4)$ cubic splines avoids $O(\Delta x_m^2)$ linear-facet distortion and reveals clean second-order asymptotic convergence across both $L_\infty$ and $L_2$ functional norms.
+    \item \textbf{Gaussian Hotspot Resolution Rule ($h_m \le \sigma / 2$)}: When $h_m > \sigma$, point-sampled finite-difference stencils suffer severe source-power aliasing ($+35.6\%$ excess heat input and $57.5\%$ centerline temperature overshoot at $h_1 / \sigma_1 = 3.03$). Ensuring $h_m \le \sigma / 2$ eliminates discrete power bias and places the centerline temperature profile squarely in the asymptotic second-order regime.
+\end{enumerate}
+
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}

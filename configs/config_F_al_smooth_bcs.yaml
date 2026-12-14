@@ -1,0 +1,47 @@
+# Config F (Experiment Set 2, Setup 1) — Smooth 2D Dirichlet Blending on Aluminum 6061 (XZ Plane)
+# Material & geometry held fixed across Configs F, G, and H to isolate setup effects on
+# horizontal centerline temperature T(x, Lz/2) mesh independence.
+
+material: mat_aluminum_6061
+
+geometry:
+  length_x: 1.0                 # Lx [m]
+  length_z: 0.6                 # Lz [m]
+
+mesh:
+  dx: 0.02
+  dz: 0.02
+
+heat_source:
+  uniform_q: 0.0                # No internal heat generation [W/m^3]
+  gaussian_sources: []
+
+boundary_conditions:
+  left:
+    type: "dirichlet"
+    value: 120.0                # Hot left edge [degC]
+  right:
+    type: "dirichlet"
+    value: 20.0                 # Cold right edge [degC]
+  top:
+    type: "dirichlet"
+    value: 60.0                 # Moderate top edge [degC]
+  bottom:
+    type: "dirichlet"
+    value: 60.0                 # Moderate bottom edge [degC]
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_F_al_smooth_bcs"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: null
+  cross_section_z: null

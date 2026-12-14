@@ -1,0 +1,11 @@
+# Material Config: Copper C110
+
+material:
+  name: "Copper C110"
+  category: "Copper Alloys"
+  thermal_conductivity: 401.0     # k [W/(m*K)]
+  density: 8960.0                 # rho [kg/m^3]
+  specific_heat: 385.0            # cp [J/(kg*K)]
+  youngs_modulus: 117.0e+9        # E [Pa]
+  poissons_ratio: 0.34            # nu [-]
+  thermal_expansion: 16.5e-6      # alpha [1/K]

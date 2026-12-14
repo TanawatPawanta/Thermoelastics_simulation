@@ -1,0 +1,93 @@
+# Config M — 3-Plate Vertically Stacked Thermoelastic Composite (Cu / SS304 / Al6061, XZ Plane)
+#
+# Extends Config J (3-plate composite with per-layer thermal BCs + localized Gaussian hotspot)
+# with full linear elastic properties (E, nu, alpha) and per-layer mechanical side BCs:
+#   - Plate 1 (bottom): Copper C110         (thermal left=140 C, mechanical left=fixed)
+#   - Plate 2 (middle): Stainless Steel 304 (thermal & mechanical sides=free/insulated, Gaussian source)
+#   - Plate 3 (top):    Aluminum 6061       (thermal right=25 C, mechanical right=roller_x)
+
+geometry:
+  length_x: 1.0
+
+plates:
+  - name: "Bottom Copper Plate"
+    length_z: 0.20
+    material: mat_copper_c110
+    boundary_conditions:
+      left:
+        type: "dirichlet"
+        value: 140.0
+    mechanical_boundary_conditions:
+      left:
+        type: "fixed"
+
+  - name: "Middle Steel Barrier"
+    length_z: 0.20
+    material: mat_stainless_steel_304
+
+  - name: "Top Aluminum Plate"
+    length_z: 0.20
+    material: mat_aluminum_6061
+    boundary_conditions:
+      right:
+        type: "dirichlet"
+        value: 25.0
+    mechanical_boundary_conditions:
+      right:
+        type: "roller_x"
+
+mesh:
+  dx: 0.02
+  dz: 0.02
+
+heat_source:
+  uniform_q: 0.0
+  gaussian_sources:
+    - x0: 0.50
+      z0: 0.30
+      amplitude: 1500000.0
+      sigma: 0.05
+
+boundary_conditions:
+  left:
+    type: "neumann"
+    value: 0.0
+  right:
+    type: "neumann"
+    value: 0.0
+  top:
+    type: "dirichlet"
+    value: 25.0
+  bottom:
+    type: "neumann"
+    value: 8000.0
+
+mechanics:
+  enabled: true
+  model: "plane_stress"
+  reference_temperature: 25.0
+  boundary_conditions:
+    left:
+      type: "free"
+    right:
+      type: "free"
+    top:
+      type: "free"
+    bottom:
+      type: "roller_z"
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_M_thermoelastic_3plates"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: [0.25, 0.50, 0.75]
+  cross_section_z: [0.10, 0.30, 0.50]

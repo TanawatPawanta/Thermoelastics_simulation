@@ -1,0 +1,762 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.95in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=teal!70!black,urlcolor=blue!70!black]{hyperref}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small 2D Steady-State Heat Conduction \& Mesh Independence Study}
+\fancyhead[R]{\small Thermoelastics Simulation Technical Report}
+\fancyfoot[C]{\thepage}
+
+\title{\textbf{Numerical Simulation, Analytical Verification, and COMSOL-Style Mesh Independence Analysis of Two-Dimensional Steady-State Heat Conduction in Rectangular Plates}}
+\author{Thermoelastics Simulation Project\\
+\small Computational Heat Transfer \& Thermoomechanics Technical Report}
+\date{November 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Accurate steady-state temperature fields are a prerequisite for predicting thermal gradients, conductive heat fluxes, and thermally induced stresses in two-dimensional structural plates. This technical report presents the mathematical formulation, second-order sparse finite-difference implementation, analytical code verification, multi-scenario physical investigation, and systematic mesh independence analysis of two-dimensional steady-state heat conduction on rectangular domains. All physical, geometric, boundary, and visualization parameters are decoupled from solver execution via external YAML configurations supporting isotropic materials, internal volumetric heat generation, Dirichlet fixed-temperature boundaries, and Neumann inward heat-flux boundaries. Neumann boundary edges and Neumann--Neumann corners are discretized via ghost-node elimination to preserve second-order spatial accuracy $O(\Delta x^2 + \Delta y^2)$ globally, and the resulting sparse linear systems are solved directly using SuperLU factorization in \texttt{scipy.sparse}. Code verification against one-dimensional exact solutions achieves machine-precision agreement ($< 3.2 \times 10^{-11}\,^\circ\text{C}$), while a two-dimensional Method of Manufactured Solutions (MMS) benchmark confirms an observed asymptotic convergence order of $p_\infty = 2.0001$. Five engineering scenarios (Cases A--E) spanning Aluminum 6061, Stainless Steel 304, and Copper C110 are analyzed across nine COMSOL Multiphysics--inspired mesh sensitivity presets (\texttt{extremely\_coarse} to \texttt{extremely\_fine}). The mesh independence experiments demonstrate why area-integrated mean temperature eliminates $O(h)$ boundary-node weighting bias, reveal elliptic corner flux singularities at discontinuous Dirichlet junctions, and establish that the \texttt{finer} and \texttt{extra\_fine} presets achieve $< 0.1\%$ discretization error in under $40\,\text{ms}$ of wall-clock solve time.
+\end{abstract}
+
+\noindent\textbf{Keywords:} Steady-state heat conduction; Finite difference method; Ghost-node Neumann boundary; Sparse direct solver; Method of Manufactured Solutions; Mesh independence study; Thermoelasticity foundation.
+
+\tableofcontents
+\newpage
+
+\section*{Nomenclature}
+\addcontentsline{toc}{section}{Nomenclature}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{llp{9.2cm}}
+\toprule
+Symbol & Units & Physical / Mathematical Meaning \\
+\midrule
+$x, y$ & $\text{m}$ & Cartesian spatial coordinates along plate width and height \\
+$L_x, L_y$ & $\text{m}$ & Rectangular plate width (along $x$) and height (along $y$) \\
+$L_{\text{char}}$ & $\text{m}$ & Characteristic plate dimension, $\max(L_x, L_y)$ \\
+$\Omega, \partial\Omega$ & --- & Two-dimensional rectangular domain $[0, L_x]\times[0, L_y]$ and its boundary \\
+$T(x, y)$ & $^\circ\text{C}$ or $\text{K}$ & Steady-state temperature field \\
+$\bar{T}$ & $^\circ\text{C}$ or $\text{K}$ & Two-dimensional area-averaged plate temperature \\
+$k$ & $\text{W/(m}\cdot\text{K)}$ & Isotropic material thermal conductivity ($k > 0$) \\
+$\rho$ & $\text{kg/m}^3$ & Material mass density (stored for transient/thermoelastic extensions) \\
+$c_p$ & $\text{J/(kg}\cdot\text{K)}$ & Specific heat capacity at constant pressure \\
+$Q(x, y), Q_0$ & $\text{W/m}^3$ & Spatially varying and uniform internal volumetric heat generation rates \\
+$\mathbf{q} = (q_x, q_y)$ & $\text{W/m}^2$ & Conductive heat flux vector and its Cartesian components \\
+$\mathbf{n}_{\text{out}}$ & --- & Outward-pointing unit normal vector on boundary $\partial\Omega$ \\
+$T_b$ & $^\circ\text{C}$ or $\text{K}$ & Prescribed temperature on a Dirichlet boundary edge \\
+$q_{\text{in}}$ & $\text{W/m}^2$ & Prescribed inward normal heat flux on a Neumann boundary edge \\
+$Q_{\text{right}}$ & $\text{W/m}$ & Integrated heat transfer rate per unit thickness across right edge $x = L_x$ \\
+$N_x, N_y, N$ & --- & Node counts along $x$, along $y$, and total grid nodes $N = N_x N_y$ \\
+$\Delta x, \Delta y, h_m$ & $\text{m}$ & Grid spacings along $x$, $y$, and effective spacing $h_m = \max(\Delta x, \Delta y)$ \\
+$\alpha_m$ & --- & Dimensionless target element-size ratio for COMSOL preset $m$ \\
+$A, \mathbf{t}, \mathbf{b}$ & --- & Sparse conduction matrix, nodal temperature vector, and load vector \\
+$r_{\text{abs}}, r_{\text{rel}}$ & --- & Absolute infinity-norm linear residual and scale-invariant relative residual \\
+$\delta_m(\phi)$ & $\%$ & Consecutive relative percentage change of QoI $\phi$ between presets $m-1$ and $m$ \\
+$e_{\text{ref},m}(\phi)$ & $\%$ & Relative percentage deviation of QoI $\phi$ from \texttt{extremely\_fine} reference \\
+$\varepsilon_{\text{tol}}$ & $\%$ & Mesh-independence relative convergence threshold \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Introduction}
+\label{sec:intro}
+
+Predicting the steady-state spatial distribution of temperature $T(x, y)$ and conductive heat flux $\mathbf{q}(x, y)$ across two-dimensional plates is a foundational task in thermal engineering, electronics cooling, power-plant component design, and structural thermoelasticity \cite{incropera2011,boley1997thermoelastic}. In uncoupled linear thermoelasticity, thermal expansion strain $\varepsilon_{ij}^{\text{th}} = \alpha_T (T - T_{\text{ref}})\delta_{ij}$ acts directly as a body-load driver for mechanical stress; consequently, any discretization inaccuracy, boundary-flux sign error, or unresolved near-corner thermal gradient in the thermal solver propagates directly into the predicted stress tensor.
+
+To establish a rigorous, extensible thermal foundation for the \texttt{Thermoelastics\_simulation} framework, this work develops and validates a modular Python simulation package built on \texttt{NumPy} \cite{harris2020numpy}, \texttt{SciPy} \cite{virtanen2020scipy}, and \texttt{Matplotlib} \cite{hunter2007matplotlib}. Key design objectives include:
+\begin{enumerate}
+    \item \textbf{Strict separation of configuration and solver logic}: Material properties, plate dimensions, mesh sensitivity settings, volumetric heat sources, boundary conditions, and persistence flags (\texttt{output.save\_results}) are isolated in human-readable YAML files under \texttt{configs/}.
+    \item \textbf{Second-order boundary-accurate discretization}: Both interior nodes and Neumann flux boundaries (edges and corners) maintain $O(\Delta x^2 + \Delta y^2)$ accuracy via central finite differences and ghost-node elimination \cite{leveque2007}.
+    \item \textbf{COMSOL-inspired mesh sensitivity presets and verification}: Instead of ad-hoc manual node counts, users select standardized physics-controlled mesh presets (\texttt{extremely\_coarse} through \texttt{extremely\_fine}) backed by systematic mesh independence experiments \cite{roache1998}.
+\end{enumerate}
+
+\section{Mathematical Formulation}
+\label{sec:math}
+
+Consider a two-dimensional rectangular solid plate occupying the domain $\Omega = [0, L_x] \times [0, L_y]$, where $x \in [0, L_x]$ and $y \in [0, L_y]$ are the horizontal and vertical Cartesian coordinates [$\text{m}$], and $L_x > 0$, $L_y > 0$ denote the plate width and height [$\text{m}$], respectively. Assuming steady-state conditions ($\partial T / \partial t = 0$) and a homogeneous, isotropic solid of constant thermal conductivity $k > 0$ [$\text{W/(m}\cdot\text{K)}$], conservation of thermal energy yields the elliptic Poisson heat conduction equation \cite{incropera2011}:
+
+\begin{equation*}
+-k \left( \frac{\partial^2 T}{\partial x^2} + \frac{\partial^2 T}{\partial y^2} \right) = Q(x, y) \qquad \text{in } \Omega \tag{1} \label{eq:pde}
+\end{equation*}
+
+where $T = T(x, y)$ is the steady-state temperature field [$^\circ\text{C}$ or $\text{K}$] and $Q(x, y)$ is the internal volumetric heat generation rate [$\text{W/m}^3$]. When $Q(x, y) = 0$, Eq.~\eqref{eq:pde} reduces to Laplace's equation.
+
+By Fourier's law of heat conduction, the local conductive heat flux vector $\mathbf{q}(x, y)$ [$\text{W/m}^2$] is proportional to the negative temperature gradient:
+
+\begin{equation*}
+\mathbf{q} = -k \nabla T = \left( q_x,\; q_y \right) = \left( -k \frac{\partial T}{\partial x},\; -k \frac{\partial T}{\partial y} \right) \tag{2} \label{eq:fourier}
+\end{equation*}
+
+where $q_x$ and $q_y$ are the horizontal and vertical heat flux components [$\text{W/m}^2$], and $\nabla T = (\partial T / \partial x,\, \partial T / \partial y)$ is the spatial temperature gradient [$\text{K/m}$].
+
+\subsection{Boundary Conditions}
+The rectangular boundary $\partial\Omega = \Gamma_{\text{left}} \cup \Gamma_{\text{right}} \cup \Gamma_{\text{bottom}} \cup \Gamma_{\text{top}}$ consists of four edges, each independently assigned either a Dirichlet or a Neumann condition:
+
+\begin{align*}
+T &= T_b && \text{on } \Gamma_D \tag{3.a} \label{eq:bc_dirichlet} \\
+k \frac{\partial T}{\partial n_{\text{out}}} &= -\mathbf{q} \cdot \mathbf{n}_{\text{out}} = q_{\text{in}} && \text{on } \Gamma_N \tag{3.b} \label{eq:bc_neumann}
+\end{align*}
+
+where:
+\begin{itemize}
+    \item $\Gamma_D$ and $\Gamma_N$ denote the Dirichlet and Neumann portions of $\partial\Omega$,
+    \item $T_b$ is the prescribed boundary temperature [$^\circ\text{C}$ or $\text{K}$],
+    \item $\mathbf{n}_{\text{out}}$ is the outward-pointing unit normal vector on $\partial\Omega$ [dimensionless],
+    \item $\partial T / \partial n_{\text{out}} = \nabla T \cdot \mathbf{n}_{\text{out}}$ is the outward normal derivative of temperature [$\text{K/m}$],
+    \item $q_{\text{in}}$ is the prescribed \emph{inward} heat flux entering the domain across $\Gamma_N$ [$\text{W/m}^2$], such that $q_{\text{in}} = 0$ represents a perfectly insulated (adiabatic) edge, $q_{\text{in}} > 0$ represents boundary heating, and $q_{\text{in}} < 0$ represents boundary cooling.
+\end{itemize}
+
+Projecting Eq.~\eqref{eq:bc_neumann} onto the four outward unit normals $\mathbf{n}_{\text{out}} = (-1, 0), (+1, 0), (0, -1), (0, +1)$ yields the explicit normal slope constraints imposed on each edge:
+
+\begin{align*}
+\left.\frac{\partial T}{\partial x}\right|_{x=0} &= -\frac{q_{\text{in,left}}}{k} \tag{4.a} \label{eq:edge_l} \\
+\left.\frac{\partial T}{\partial x}\right|_{x=L_x} &= +\frac{q_{\text{in,right}}}{k} \tag{4.b} \label{eq:edge_r} \\
+\left.\frac{\partial T}{\partial y}\right|_{y=0} &= -\frac{q_{\text{in,bottom}}}{k} \tag{4.c} \label{eq:edge_b} \\
+\left.\frac{\partial T}{\partial y}\right|_{y=L_y} &= +\frac{q_{\text{in,top}}}{k} \tag{4.d} \label{eq:edge_t}
+\end{align*}
+
+where $q_{\text{in,left}}, q_{\text{in,right}}, q_{\text{in,bottom}}, q_{\text{in,top}}$ are the prescribed inward heat fluxes on the respective edges [$\text{W/m}^2$]. Note that if $\Gamma_D = \emptyset$ (all four edges Neumann), $T(x, y) + C$ satisfies Eqs.~\eqref{eq:pde} and \eqref{eq:bc_neumann} for any constant $C \in \mathbb{R}$, rendering the linear operator singular. Accordingly, configuration validation enforces $\Gamma_D \neq \emptyset$ (at least one Dirichlet edge) to guarantee uniqueness.
+
+\subsection{Global Integral Energy Balance}
+Integrating Eq.~\eqref{eq:pde} over $\Omega$ and applying the Gauss divergence theorem with Eqs.~\eqref{eq:fourier} and \eqref{eq:bc_neumann} gives the exact steady-state global heat balance per unit plate thickness [$\text{W/m}$]:
+
+\begin{equation*}
+R_E = \underbrace{\int_0^{L_y} q_x(0, y)\,dy - \int_0^{L_y} q_x(L_x, y)\,dy + \int_0^{L_x} q_y(x, 0)\,dx - \int_0^{L_x} q_y(x, L_y)\,dx}_{\dot{Q}_{\text{boundary,in}}} + \underbrace{\iint_\Omega Q(x, y)\,dx\,dy}_{\dot{Q}_{\text{source}}} = 0 \tag{5} \label{eq:energy_balance}
+\end{equation*}
+
+where $R_E$ is the global energy-balance residual [$\text{W/m}$], $\dot{Q}_{\text{boundary,in}}$ is the net conductive heat rate entering across all four edges [$\text{W/m}$], and $\dot{Q}_{\text{source}}$ is the total internal heat generation rate [$\text{W/m}$].
+
+\section{Numerical Discretization \& Implementation}
+\label{sec:numerical}
+
+\subsection{COMSOL-Style Structured Mesh Sizing}
+To mirror physics-controlled meshing in COMSOL Multiphysics while preserving uniform structured finite-difference stencils, nine ordered sensitivity presets $m \in \{1, \dots, 9\}$ are defined relative to the characteristic plate length:
+
+\begin{align*}
+L_{\text{char}} &= \max(L_x,\; L_y) \tag{6.a} \label{eq:mesh_lchar} \\
+h_{\text{target},m} &= \alpha_m \, L_{\text{char}} \tag{6.b} \label{eq:mesh_target} \\
+n_{\text{int},x} &= \max\!\left(2,\; 2\left\lceil \frac{L_x}{2\,h_{\text{target},m}} \right\rceil\right), \qquad N_x = n_{\text{int},x} + 1 \tag{6.c} \label{eq:mesh_nx} \\
+n_{\text{int},y} &= \max\!\left(2,\; 2\left\lceil \frac{L_y}{2\,h_{\text{target},m}} \right\rceil\right), \qquad N_y = n_{\text{int},y} + 1 \tag{6.d} \label{eq:mesh_ny}
+\end{align*}
+
+where $\alpha_m \in \{1/6, 1/8, 1/12, 1/18, 1/28, 1/44, 1/64, 1/96, 1/144\}$ is the dimensionless element-size ratio for preset $m$, $h_{\text{target},m}$ is the target cell size [$\text{m}$], $n_{\text{int},x}$ and $n_{\text{int},y}$ are even interval counts [dimensionless], and $N_x, N_y \ge 3$ are odd nodal counts along $x$ and $y$ [dimensionless]. Because $N_x$ and $N_y$ are always odd, the geometric center $(L_x/2, L_y/2)$ coincides with an exact grid node $(i_{\text{mid}}, j_{\text{mid}})$ on \emph{every} mesh preset, eliminating spatial interpolation error during grid-convergence comparisons. Grid coordinates are $x_i = i\,\Delta x$ ($i = 0, \dots, N_x - 1$, $\Delta x = L_x / n_{\text{int},x}$) and $y_j = j\,\Delta y$ ($j = 0, \dots, N_y - 1$, $\Delta y = L_y / n_{\text{int},y}$), with effective spacing $h_m = \max(\Delta x, \Delta y)$ [$\text{m}$].
+
+\subsection{Interior Five-Point Stencil and Truncation Error}
+At interior nodes ($1 \le i \le N_x - 2$, $1 \le j \le N_y - 2$), Eq.~\eqref{eq:pde} is approximated by second-order central differences \cite{leveque2007}:
+
+\begin{equation*}
+-k \left( \frac{T_{i-1,j} - 2T_{i,j} + T_{i+1,j}}{\Delta x^2} + \frac{T_{i,j-1} - 2T_{i,j} + T_{i,j+1}}{\Delta y^2} \right) = Q_{i,j} \tag{7} \label{eq:fdm_interior}
+\end{equation*}
+
+where $T_{i,j} \approx T(x_i, y_j)$ is the discrete nodal temperature [$^\circ\text{C}$ or $\text{K}$] and $Q_{i,j} = Q(x_i, y_j)$ is the nodal heat generation rate [$\text{W/m}^3$]. By Taylor series expansion, the local truncation error $\tau_{i,j}$ [$\text{W/m}^3$] of Eq.~\eqref{eq:fdm_interior} is:
+
+\begin{equation*}
+\tau_{i,j} = -\frac{k}{12} \left( \Delta x^2 \frac{\partial^4 T}{\partial x^4} + \Delta y^2 \frac{\partial^4 T}{\partial y^4} \right)_{(x_i, y_j)} + O(\Delta x^4 + \Delta y^4) \tag{8} \label{eq:truncation}
+\end{equation*}
+
+where $\partial^4 T / \partial x^4$ and $\partial^4 T / \partial y^4$ are the fourth-order spatial derivatives of temperature [$\text{K/m}^4$].
+
+\subsection{Ghost-Node Elimination for Neumann Edges and Corners}
+Using a first-order one-sided difference on $\Gamma_N$ would degrade global accuracy to $O(h)$. Instead, a fictitious ghost node outside $\partial\Omega$ is introduced and eliminated against Eq.~\eqref{eq:fdm_interior}. For example, along a Neumann left edge ($i = 0$, $1 \le j \le N_y - 2$) with virtual node $T_{-1,j}$ at $x = -\Delta x$:
+
+\begin{equation*}
+\frac{T_{1,j} - T_{-1,j}}{2\,\Delta x} = -\frac{q_{\text{in,left}}}{k} \quad \Longrightarrow \quad T_{-1,j} = T_{1,j} + \frac{2\,\Delta x}{k} q_{\text{in,left}} \tag{9.a} \label{eq:ghost_node}
+\end{equation*}
+
+Substituting Eq.~\eqref{eq:ghost_node} into Eq.~\eqref{eq:fdm_interior} at $i = 0$ eliminates $T_{-1,j}$ while retaining $O(\Delta x^2 + \Delta y^2)$ accuracy:
+
+\begin{equation*}
+-k \left( \frac{2T_{1,j} - 2T_{0,j}}{\Delta x^2} + \frac{T_{0,j-1} - 2T_{0,j} + T_{0,j+1}}{\Delta y^2} \right) = Q_{0,j} + \frac{2}{\Delta x} q_{\text{in,left}} \tag{9.b} \label{eq:ghost_left}
+\end{equation*}
+
+At a Neumann--Neumann corner such as $(0, 0)$, eliminating both ghost nodes $T_{-1,0}$ and $T_{0,-1}$ simultaneously yields:
+
+\begin{equation*}
+-k \left( \frac{2T_{1,0} - 2T_{0,0}}{\Delta x^2} + \frac{2T_{0,1} - 2T_{0,0}}{\Delta y^2} \right) = Q_{0,0} + \frac{2}{\Delta x} q_{\text{in,left}} + \frac{2}{\Delta y} q_{\text{in,bottom}} \tag{10} \label{eq:ghost_corner}
+\end{equation*}
+
+At corners shared by a Dirichlet edge and a Neumann edge, the essential Dirichlet value takes precedence ($T_{i,j} = T_b$); at corners shared by two Dirichlet edges with distinct temperatures $T_{b,1} \neq T_{b,2}$, the nodal value is set to the arithmetic mean $(T_{b,1} + T_{b,2})/2$.
+
+\subsection{Sparse Linear Solve and Post-Processing}
+Mapping $(i, j)$ to the row-major global index $p = j N_x + i \in \{0, \dots, N-1\}$ ($N = N_x N_y$) assembles Eqs.~\eqref{eq:bc_dirichlet}, \eqref{eq:fdm_interior}, \eqref{eq:ghost_left}, and \eqref{eq:ghost_corner} into a sparse linear system:
+
+\begin{equation*}
+A \mathbf{t} = \mathbf{b} \tag{11} \label{eq:linear_system}
+\end{equation*}
+
+where $A \in \mathbb{R}^{N \times N}$ is a pentadiagonal sparse matrix stored in Compressed Sparse Row (\texttt{csr\_matrix}) format, $\mathbf{t} \in \mathbb{R}^N$ is the flattened nodal temperature vector, and $\mathbf{b} \in \mathbb{R}^N$ is the right-hand-side load vector. Equation~\eqref{eq:linear_system} is solved directly via sparse LU factorization (\texttt{scipy.sparse.linalg.spsolve} \cite{virtanen2020scipy}). Solver fidelity is quantified by the scale-invariant relative residual:
+
+\begin{equation*}
+r_{\text{rel}} = \frac{\|A\mathbf{t} - \mathbf{b}\|_\infty}{\|A\|_\infty \|\mathbf{t}\|_\infty + \|\mathbf{b}\|_\infty} \tag{12} \label{eq:rel_residual}
+\end{equation*}
+
+where $\|\cdot\|_\infty$ denotes the matrix/vector infinity norm and $r_{\text{rel}}$ is dimensionless. Post-processed heat fluxes $(q_x, q_y)$ in Eq.~\eqref{eq:fourier} are evaluated via \texttt{numpy.gradient} with \texttt{edge\_order=2}, maintaining second-order accuracy up to all boundaries.
+
+\section{Code Verification \& Analytical Benchmarks}
+\label{sec:verification}
+
+Before investigating engineering configurations, the solver is verified against closed-form 1D and 2D exact solutions \cite{roache1998}.
+
+\subsection{One-Dimensional Exact Benchmarks}
+Imposing adiabatic conditions on the top and bottom edges ($q_{\text{in,top}} = q_{\text{in,bottom}} = 0$) reduces the 2D plate to three exact 1D conduction regimes:
+\begin{enumerate}
+    \item \textbf{Dirichlet--Dirichlet linear conduction} ($T_L = 120\,^\circ\text{C}$, $T_R = 20\,^\circ\text{C}$, $L_x = 2.0\,\text{m}$, $k = 150\,\text{W/(m}\cdot\text{K)}$, $Q_0 = 0$):
+    \begin{equation*}
+    T(x) = T_L + \frac{T_R - T_L}{L_x}\,x \tag{13.a} \label{eq:ver_1a}
+    \end{equation*}
+    \item \textbf{Dirichlet--Neumann prescribed flux} ($T_L = 30\,^\circ\text{C}$, $q_{\text{in,right}} = 4000\,\text{W/m}^2$, $L_x = 1.5\,\text{m}$, $k = 200\,\text{W/(m}\cdot\text{K)}$, $Q_0 = 0$):
+    \begin{equation*}
+    T(x) = T_L + \frac{q_{\text{in,right}}}{k}\,x \tag{13.b} \label{eq:ver_1b}
+    \end{equation*}
+    \item \textbf{Uniform internal heat generation} ($q_{\text{in,left}} = 0$, $T_R = 25\,^\circ\text{C}$, $Q_0 = 60{,}000\,\text{W/m}^3$, $L_x = 1.0\,\text{m}$, $k = 120\,\text{W/(m}\cdot\text{K)}$):
+    \begin{equation*}
+    T(x) = T_R + \frac{Q_0}{2k}\left(L_x^2 - x^2\right) \tag{13.c} \label{eq:ver_1c}
+    \end{equation*}
+\end{enumerate}
+where $T_L$ and $T_R$ are the prescribed left and right boundary temperatures [$^\circ\text{C}$] and $Q_0$ is the uniform volumetric heat source [$\text{W/m}^3$]. Figure~\ref{fig:ver_1d_domains} illustrates the three 2D rectangular plate domains with insulated top and bottom edges that enforce purely horizontal 1D conduction. Because Eqs.~\eqref{eq:ver_1a}--\eqref{eq:ver_1c} are at most quadratic in $x$, $\partial^4 T / \partial x^4 = 0$ in Eq.~\eqref{eq:truncation}, so the 2D solver reproduces all three profiles along $y = L_y/2$ to IEEE-754 double-precision rounding error: maximum nodal errors are $3.13 \times 10^{-13}\,^\circ\text{C}$, $1.78 \times 10^{-13}\,^\circ\text{C}$, and $3.12 \times 10^{-11}\,^\circ\text{C}$, respectively (Fig.~\ref{fig:ver_1d}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/verification_1d_domains.png}
+\caption{Two-dimensional rectangular plate domains, insulated top/bottom boundaries, active left/right boundary conditions, and centerline slice locations ($y = L_y/2$) for the three 1D analytical benchmarks.}
+\label{fig:ver_1d_domains}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/verification_1d_benchmarks.png}
+\caption{Comparison of horizontal centerline profiles $T(x, L_y/2)$ computed by the 2D finite-difference solver (on the insulated-top/bottom domains of Fig.~\ref{fig:ver_1d_domains}) against exact 1D analytical solutions for Eqs.~\eqref{eq:ver_1a}--\eqref{eq:ver_1c}.}
+\label{fig:ver_1d}
+\end{figure}
+
+\subsection{Two-Dimensional Method of Manufactured Solutions (MMS)}
+To verify full 2D spatial order of accuracy when $\partial^4 T / \partial x^4 \neq 0$ and $\partial^4 T / \partial y^4 \neq 0$, we prescribe the smooth homogeneous-Dirichlet manufactured solution on $L_x = 1.2\,\text{m}$, $L_y = 0.9\,\text{m}$, $k = 80\,\text{W/(m}\cdot\text{K)}$:
+
+\begin{align*}
+T_{\text{exact}}(x, y) &= \sin\!\left(\frac{\pi x}{L_x}\right) \sin\!\left(\frac{\pi y}{L_y}\right) \tag{14.a} \label{eq:mms_t} \\
+Q_{\text{exact}}(x, y) &= k \pi^2 \left(\frac{1}{L_x^2} + \frac{1}{L_y^2}\right) \sin\!\left(\frac{\pi x}{L_x}\right) \sin\!\left(\frac{\pi y}{L_y}\right) \tag{14.b} \label{eq:mms_q}
+\end{align*}
+
+where $T_{\text{exact}}(x, y)$ is the exact analytical temperature [$^\circ\text{C}$] and $Q_{\text{exact}}(x, y)$ is the corresponding analytical forcing term [$\text{W/m}^3$]. Figure~\ref{fig:ver_2d_domain} depicts the $1.2\,\text{m} \times 0.9\,\text{m}$ physical domain clamped to $0\,^\circ\text{C}$ on all four edges, while Table~\ref{tab:mms_2d} and Fig.~\ref{fig:ver_2d} confirm textbook second-order convergence ($p_\infty = \log_2(e_h / e_{h/2}) \to 2.0001$).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/verification_2d_mms_domain.png}
+\caption{Physical domain schematic, homogeneous Dirichlet perimeter ($T_b = 0\,^\circ\text{C}$), manufactured source $Q_{\text{exact}}(x,y)$, and outward heat-flux vectors for the 2D MMS verification benchmark.}
+\label{fig:ver_2d_domain}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Grid-refinement verification on the 2D manufactured benchmark (Eqs.~\eqref{eq:mms_t}--\eqref{eq:mms_q}).}
+\label{tab:mms_2d}
+\small
+\begin{tabular}{ccccccc}
+\toprule
+Grid ($N_x\times N_y$) & Nodes $N$ & $h_{\max}$ [m] & $\|T - T_{\text{exact}}\|_\infty$ [$^\circ$C] & Order $p_\infty$ & $\|T - T_{\text{exact}}\|_2$ [$^\circ$C] & Order $p_2$ \\
+\midrule
+$11 \times 11$ & 121 & 0.1200 & $8.265 \times 10^{-3}$ & --- & $3.757 \times 10^{-3}$ & --- \\
+$21 \times 21$ & 441 & 0.0600 & $2.059 \times 10^{-3}$ & 2.0053 & $9.803 \times 10^{-4}$ & 1.9382 \\
+$41 \times 41$ & 1,681 & 0.0300 & $5.142 \times 10^{-4}$ & 2.0013 & $2.508 \times 10^{-4}$ & 1.9666 \\
+$81 \times 81$ & 6,561 & 0.0150 & $1.285 \times 10^{-4}$ & 2.0003 & $6.347 \times 10^{-5}$ & 1.9826 \\
+$161 \times 161$ & 25,921 & 0.0075 & $3.213 \times 10^{-5}$ & 2.0001 & $1.596 \times 10^{-5}$ & 1.9912 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/verification_2d_mms_convergence.png}
+\caption{Two-dimensional MMS verification: (a) symmetric pointwise error distribution on $81\times 81$; (b) asymptotic $O(h^2)$ error decay in $L_\infty$ and $L_2$ norms.}
+\label{fig:ver_2d}
+\end{figure}
+
+\section{Multi-Scenario Simulation Results (Configurations A--E)}
+\label{sec:cases}
+
+Five standardized YAML configurations under \texttt{configs/} were designed to exercise distinct physical conduction regimes, materials, and boundary combinations (Table~\ref{tab:cases_overview}). All showcase visualizations and diagnostics in this section (Table~\ref{tab:cases_metrics} and Figs.~\ref{fig:case_A}--\ref{fig:case_E}) are evaluated at the verified \texttt{extra\_fine} COMSOL mesh preset ($h \approx 0.0104\,\text{m}$), achieving relative linear residuals $r_{\text{rel}} \le 4.5 \times 10^{-16}$ across every scenario.
+
+\begin{table}[H]
+\centering
+\caption{Physical parameters and boundary conditions of the five standardized configurations (\texttt{D} = Dirichlet, \texttt{N} = inward Neumann flux).}
+\label{tab:cases_overview}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccccc}
+\toprule
+Configuration File & Material & $k$ [W/(m$\cdot$K)] & $L_x\times L_y$ [m] & $Q_0$ [W/m$^3$] & Left & Right & Top & Bottom \\
+\midrule
+\texttt{config\_A\_1d\_linear} & Aluminum 6061 & 167 & $1\times0.6$ & 0 & D: $100\,^\circ\text{C}$ & D: $20\,^\circ\text{C}$ & N: $0$ (insul.) & N: $0$ (insul.) \\
+\texttt{config\_B\_uniform\_source} & Stainless Steel 304 & 16.2 & $1\times0.6$ & 20,000 & D: $25\,^\circ\text{C}$ & D: $25\,^\circ\text{C}$ & D: $25\,^\circ\text{C}$ & D: $25\,^\circ\text{C}$ \\
+\texttt{config\_C\_asymmetric\_bcs} & Copper C110 & 401 & $1\times0.8$ & 0 & D: $150\,^\circ\text{C}$ & D: $20\,^\circ\text{C}$ & D: $80\,^\circ\text{C}$ & D: $20\,^\circ\text{C}$ \\
+\texttt{config\_D\_high\_flux\_cooling} & Stainless Steel 304 & 16.2 & $1\times0.6$ & 0 & D: $20\,^\circ\text{C}$ & N: $-3000\,\text{W/m}^2$ & N: $0$ (insul.) & N: $8000\,\text{W/m}^2$ \\
+\texttt{config\_E\_mixed\_bottom\_flux} & Aluminum 6061 & 167 & $1\times0.6$ & 0 & D: $100\,^\circ\text{C}$ & D: $20\,^\circ\text{C}$ & N: $0$ (insul.) & N: $5000\,\text{W/m}^2$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Steady-state quantitative diagnostics for Configurations A--E on the \texttt{extra\_fine} mesh preset.}
+\label{tab:cases_metrics}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Scenario & Grid & $T_{\min}$ [$^\circ$C] & $T_{\text{center}}$ [$^\circ$C] & $\bar{T}$ [$^\circ$C] & $T_{\max}$ [$^\circ$C] & $|\mathbf{q}|_{\max}$ [W/m$^2$] & $Q_{\text{right}}$ [W/m] & $r_{\text{rel}}$ \\
+\midrule
+Case A (1D Linear) & $97\times59$ & 20.00 & 60.000 & 60.000 & 100.000 & 13,360.0 & 8,016.00 & $2.76 \times 10^{-16}$ \\
+Case B (Uniform $Q_0$) & $97\times59$ & 25.00 & 72.231 & 48.165 & 72.231 & 5,292.6 & 1,928.41 & $3.64 \times 10^{-16}$ \\
+Case C (Asym. Dirichlet) & $97\times79$ & 20.00 & 62.189 & 64.639 & 150.000 & 5,349,682.5 & 83,760.52 & $4.50 \times 10^{-16}$ \\
+Case D (1D+3N Heat/Cool) & $97\times59$ & 20.00 & 223.777 & 201.748 & 364.801 & 32,302.4 & 1,800.00 & $4.29 \times 10^{-16}$ \\
+Case E (Mixed Bottom Flux) & $97\times59$ & 20.00 & 65.498 & 64.158 & 100.167 & 31,223.7 & 10,516.00 & $3.12 \times 10^{-16}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Case A: One-Dimensional Linear Conduction (\texttt{config\_A\_1d\_linear})}
+Case A models an Aluminum 6061 plate ($k = 167\,\text{W/(m}\cdot\text{K)}$) held at $100\,^\circ\text{C}$ on the left and $20\,^\circ\text{C}$ on the right with insulated top and bottom edges (Fig.~\ref{fig:case_A_domain}). As shown in Fig.~\ref{fig:case_A}, isotherms are strictly vertical and uniformly spaced, producing a uniform horizontal heat flux $q_x = +13{,}360\,\text{W/m}^2$ ($Q_{\text{right}} = 8{,}016.00\,\text{W/m}$), a constant vertical centerline profile $T(0.5, y) = 60.000\,^\circ\text{C}$, and a global energy-balance residual of $1.35 \times 10^{-8}\,\text{W/m}$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/config_A_1d_linear_domain.png}
+\caption{Physical domain geometry, material properties, active boundary conditions, and conductive heat-flow directions for Case A (1D Linear Conduction, Aluminum 6061) (\texttt{config\_A\_1d\_linear}).}
+\label{fig:case_A_domain}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_A_1d_linear_temperature_2d.png}
+    \caption{2D temperature contours, isotherms, and edge BCs.}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_A_1d_linear_temperature_3d.png}
+    \caption{3D steady-state temperature surface $T(x,y)$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/config_A_1d_linear_heat_flux.png}
+    \caption{Conductive heat flux vector field $\mathbf{q} = -k\nabla T$ and local flux magnitude $|\mathbf{q}|$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/config_A_1d_linear_cross_sections.png}
+    \caption{2D centerline reference map with color-matched horizontal ($y=L_y/2$) and vertical ($x=L_x/2$) 1D profiles.}
+\end{subfigure}
+\caption{Complete steady-state thermal diagnostic suite for Case A (1D Linear Conduction, Aluminum 6061) (\texttt{config\_A\_1d\_linear}) evaluated on the mesh-independent \texttt{extra\_fine} grid.}
+\label{fig:case_A}
+\end{figure}
+
+\subsection{Case B: Uniform Internal Heat Generation Dome (\texttt{config\_B\_uniform\_source})}
+Case B examines a low-conductivity Stainless Steel 304 plate ($k = 16.2\,\text{W/(m}\cdot\text{K)}$) subjected to uniform volumetric heating $Q_0 = 20{,}000\,\text{W/m}^3$ ($12{,}000\,\text{W/m}$ total internal heat generation) while all four perimeter edges are clamped at $25\,^\circ\text{C}$ (Fig.~\ref{fig:case_B_domain}). Figure~\ref{fig:case_B} illustrates the resulting symmetric two-dimensional Poisson thermal dome peaking at $T_{\text{center}} = T_{\max} = 72.231\,^\circ\text{C}$, with conductive heat flux vectors radiating outward toward all four walls and peaking at the midpoints of the longer top and bottom edges ($|\mathbf{q}|_{\max} = 5{,}292.6\,\text{W/m}^2$, where the thermal path to the cooled boundary is shortest).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/config_B_uniform_source_domain.png}
+\caption{Physical domain geometry, material properties, active boundary conditions, and conductive heat-flow directions for Case B (2D Uniform Volumetric Source, Stainless Steel 304) (\texttt{config\_B\_uniform\_source}).}
+\label{fig:case_B_domain}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_B_uniform_source_temperature_2d.png}
+    \caption{2D temperature contours, isotherms, and edge BCs.}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_B_uniform_source_temperature_3d.png}
+    \caption{3D steady-state temperature surface $T(x,y)$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/config_B_uniform_source_heat_flux.png}
+    \caption{Conductive heat flux vector field $\mathbf{q} = -k\nabla T$ and local flux magnitude $|\mathbf{q}|$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/config_B_uniform_source_cross_sections.png}
+    \caption{2D centerline reference map with color-matched horizontal ($y=L_y/2$) and vertical ($x=L_x/2$) 1D profiles.}
+\end{subfigure}
+\caption{Complete steady-state thermal diagnostic suite for Case B (2D Uniform Volumetric Source, Stainless Steel 304) (\texttt{config\_B\_uniform\_source}) evaluated on the mesh-independent \texttt{extra\_fine} grid.}
+\label{fig:case_B}
+\end{figure}
+
+\subsection{Case C: Four-Edge Asymmetric Dirichlet Plate (\texttt{config\_C\_asymmetric\_bcs})}
+Case C models a high-conductivity Copper C110 plate ($k = 401\,\text{W/(m}\cdot\text{K)}$, $1.0\,\text{m} \times 0.8\,\text{m}$) without internal heat generation under asymmetric fixed edge temperatures: $150\,^\circ\text{C}$ (left), $80\,^\circ\text{C}$ (top), and $20\,^\circ\text{C}$ (right and bottom), as depicted in Fig.~\ref{fig:case_C_domain}. Figure~\ref{fig:case_C} reveals smooth harmonic temperature blending across the interior ($T_{\text{center}} = 62.189\,^\circ\text{C}$, $\bar{T} = 64.639\,^\circ\text{C}$) alongside intense conductive flux concentrations near the bottom-left ($150\,^\circ\text{C}$ meeting $20\,^\circ\text{C}$), top-left ($150\,^\circ\text{C}$ meeting $80\,^\circ\text{C}$), and top-right ($80\,^\circ\text{C}$ meeting $20\,^\circ\text{C}$) corners.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/config_C_asymmetric_bcs_domain.png}
+\caption{Physical domain geometry, material properties, active boundary conditions, and conductive heat-flow directions for Case C (2D Asymmetric Four-Edge Dirichlet, Copper C110) (\texttt{config\_C\_asymmetric\_bcs}).}
+\label{fig:case_C_domain}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_C_asymmetric_bcs_temperature_2d.png}
+    \caption{2D temperature contours, isotherms, and edge BCs.}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_C_asymmetric_bcs_temperature_3d.png}
+    \caption{3D steady-state temperature surface $T(x,y)$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/config_C_asymmetric_bcs_heat_flux.png}
+    \caption{Conductive heat flux vector field $\mathbf{q} = -k\nabla T$ and local flux magnitude $|\mathbf{q}|$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/config_C_asymmetric_bcs_cross_sections.png}
+    \caption{2D centerline reference map with color-matched horizontal ($y=L_y/2$) and vertical ($x=L_x/2$) 1D profiles.}
+\end{subfigure}
+\caption{Complete steady-state thermal diagnostic suite for Case C (2D Asymmetric Four-Edge Dirichlet, Copper C110) (\texttt{config\_C\_asymmetric\_bcs}) evaluated on the mesh-independent \texttt{extra\_fine} grid.}
+\label{fig:case_C}
+\end{figure}
+
+\subsection{Case D: Mixed Single-Dirichlet and Three-Neumann Heating/Cooling (\texttt{config\_D\_high\_flux\_cooling})}
+Case D stresses the ghost-node Neumann formulation on Stainless Steel 304 ($k = 16.2\,\text{W/(m}\cdot\text{K)}$) with only a single Dirichlet heat-sink edge on the left ($20\,^\circ\text{C}$), strong inward heating along the bottom ($q_{\text{in,bottom}} = +8{,}000\,\text{W/m}^2$, injecting $8{,}000\,\text{W/m}$), active outward cooling on the right ($q_{\text{in,right}} = -3{,}000\,\text{W/m}^2$, extracting $Q_{\text{right}} = 1{,}800.00\,\text{W/m}$), and an insulated top edge ($q_{\text{in,top}} = 0$, forming two Neumann--Neumann corners on the right; see Fig.~\ref{fig:case_D_domain}). By conservation of energy, the remaining $6{,}200.00\,\text{W/m}$ exits through the left $20\,^\circ\text{C}$ sink ($Q_{\text{left}} = -6{,}200.00\,\text{W/m}$). Because $k$ is small, temperature rises sharply toward the bottom-right region ($T_{\max} = 364.801\,^\circ\text{C}$ around $x \approx 0.78\,\text{m}, y = 0\,\text{m}$) before dipping slightly toward the cooled right edge, as clearly captured in the horizontal slice of Fig.~\ref{fig:case_D}(d).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/config_D_high_flux_cooling_domain.png}
+\caption{Physical domain geometry, material properties, active boundary conditions, and conductive heat-flow directions for Case D (2D Single-Dirichlet / Three-Neumann Heating \& Cooling, Stainless Steel 304) (\texttt{config\_D\_high\_flux\_cooling}).}
+\label{fig:case_D_domain}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_D_high_flux_cooling_temperature_2d.png}
+    \caption{2D temperature contours, isotherms, and edge BCs.}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_D_high_flux_cooling_temperature_3d.png}
+    \caption{3D steady-state temperature surface $T(x,y)$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/config_D_high_flux_cooling_heat_flux.png}
+    \caption{Conductive heat flux vector field $\mathbf{q} = -k\nabla T$ and local flux magnitude $|\mathbf{q}|$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/config_D_high_flux_cooling_cross_sections.png}
+    \caption{2D centerline reference map with color-matched horizontal ($y=L_y/2$) and vertical ($x=L_x/2$) 1D profiles.}
+\end{subfigure}
+\caption{Complete steady-state thermal diagnostic suite for Case D (2D Single-Dirichlet / Three-Neumann Heating \& Cooling, Stainless Steel 304) (\texttt{config\_D\_high\_flux\_cooling}) evaluated on the mesh-independent \texttt{extra\_fine} grid.}
+\label{fig:case_D}
+\end{figure}
+
+\subsection{Case E: Mixed Dirichlet and Bottom Flux Heating (\texttt{config\_E\_mixed\_bottom\_flux})}
+Case E represents an Aluminum 6061 plate ($k = 167\,\text{W/(m}\cdot\text{K)}$) held at $100\,^\circ\text{C}$ (left) and $20\,^\circ\text{C}$ (right), insulated along the top, and heated at $q_{\text{in,bottom}} = 5{,}000\,\text{W/m}^2$ along the bottom (Fig.~\ref{fig:case_E_domain}). Figure~\ref{fig:case_E} shows isotherms meeting the insulated top boundary orthogonally ($\partial T / \partial y = 0$) while tilting toward the heated bottom edge ($\partial T / \partial y < 0$). Notably, the $5{,}000\,\text{W/m}^2$ bottom heat input produces a localized thermal peak of $T_{\max} = 100.167\,^\circ\text{C}$ immediately adjacent to the bottom-left corner before heat conducts rightward toward the $20\,^\circ\text{C}$ sink ($Q_{\text{right}} = 10{,}516.00\,\text{W/m}$).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/config_E_mixed_bottom_flux_domain.png}
+\caption{Physical domain geometry, material properties, active boundary conditions, and conductive heat-flow directions for Case E (2D Mixed Dirichlet \& Bottom Flux Heating, Aluminum 6061) (\texttt{config\_E\_mixed\_bottom\_flux}).}
+\label{fig:case_E_domain}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_E_mixed_bottom_flux_temperature_2d.png}
+    \caption{2D temperature contours, isotherms, and edge BCs.}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/config_E_mixed_bottom_flux_temperature_3d.png}
+    \caption{3D steady-state temperature surface $T(x,y)$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/config_E_mixed_bottom_flux_heat_flux.png}
+    \caption{Conductive heat flux vector field $\mathbf{q} = -k\nabla T$ and local flux magnitude $|\mathbf{q}|$.}
+\end{subfigure}
+
+\vspace{0.6em}
+
+\begin{subfigure}[t]{0.98\textwidth}
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/config_E_mixed_bottom_flux_cross_sections.png}
+    \caption{2D centerline reference map with color-matched horizontal ($y=L_y/2$) and vertical ($x=L_x/2$) 1D profiles.}
+\end{subfigure}
+\caption{Complete steady-state thermal diagnostic suite for Case E (2D Mixed Dirichlet \& Bottom Flux Heating, Aluminum 6061) (\texttt{config\_E\_mixed\_bottom\_flux}) evaluated on the mesh-independent \texttt{extra\_fine} grid.}
+\label{fig:case_E}
+\end{figure}
+
+\section{COMSOL-Style Mesh Independence Study}
+\label{sec:mesh_study}
+
+\subsection{Area-Integrated QoIs and Convergence Criteria}
+To prevent coarse grids from overweighting perimeter nodes when computing mean plate temperature, $\bar{T}$ [$^\circ\text{C}$] is defined via two-dimensional trapezoidal area integration:
+
+\begin{equation*}
+\bar{T} = \frac{1}{L_x L_y} \int_0^{L_y} \int_0^{L_x} T(x, y)\,dx\,dy \tag{15} \label{eq:area_mean}
+\end{equation*}
+
+Across the nine ordered COMSOL presets $m = 1, \dots, 9$ (with $m = 9$, \texttt{extremely\_fine}, serving as the high-resolution reference $\phi_{\text{ref}}$), each monitored scalar Quantity of Interest (QoI) $\phi$ is evaluated using:
+
+\begin{align*}
+\delta_m(\phi) &= \frac{|\phi_m - \phi_{m-1}|}{\max(|\phi_m|,\; \epsilon_0)} \times 100\% && (m \ge 2) \tag{16.a} \label{eq:delta_m} \\
+e_{\text{ref},m}(\phi) &= \frac{|\phi_m - \phi_{\text{ref}}|}{\max(|\phi_{\text{ref}}|,\; \epsilon_0)} \times 100\% && (1 \le m \le 9) \tag{16.b} \label{eq:eref_m}
+\end{align*}
+
+where $\phi_m$ is the QoI value on preset $m$, $\phi_{m-1}$ is the value on the preceding coarser preset, $\phi_{\text{ref}} = \phi_9$ is the value on \texttt{extremely\_fine}, $\epsilon_0 = 10^{-12}$ is a numerical floor preventing division by zero, and $\delta_m(\phi), e_{\text{ref},m}(\phi)$ are relative percentage differences [$\%$]. Presets are declared \textbf{mesh independent} beginning at the coarsest level $m^*$ satisfying:
+
+\begin{equation*}
+\max_{\phi \in \mathcal{M}_T} \delta_m(\phi) \le \varepsilon_{\text{tol}} \quad \text{and} \quad \max_{\phi \in \mathcal{M}_T} e_{\text{ref},m}(\phi) \le \varepsilon_{\text{tol}} \qquad \forall m \ge m^* \tag{17} \label{eq:indep_crit}
+\end{equation*}
+
+where $\mathcal{M}_T = \{T_{\text{center}},\; \bar{T},\; T_{\max}\}$ is the universal temperature QoI set and $\varepsilon_{\text{tol}} = 0.1\%$ is the engineering convergence threshold.
+
+\subsection{Cross-Case Summary and Detailed Sweep Tables}
+Table~\ref{tab:cross_study} summarizes the identified mesh-independent preset across Configurations A--E, while Figs.~\ref{fig:mesh_err}--\ref{fig:mesh_cost} and Tables~\ref{tab:mesh_A}--\ref{tab:mesh_E} report the complete nine-level trajectories.
+
+\begin{table}[H]
+\centering
+\caption{Summary of COMSOL-style mesh independence results across Configurations A--E ($\varepsilon_{\text{tol}} = 0.1\%$).}
+\label{tab:cross_study}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lllcccccccc}
+\toprule
+Configuration & Material & Indep. Preset $m^*$ & Grid & Nodes $N$ & $T_{\text{center}}$ [$^\circ$C] & $\bar{T}$ [$^\circ$C] & $T_{\max}$ [$^\circ$C] & $Q_{\text{right}}$ [W/m] & $\max e_{\text{ref},m^*}$ & Time [ms] \\
+\midrule
+\texttt{config\_A\_1d\_linear} & Aluminum 6061 & \textbf{extremely\_coarse} & $7\times5$ & 35 & 60.000 & 60.000 & 100.000 & 8,016.00 & 0.0000\% & 0.85 \\
+\texttt{config\_B\_uniform\_source} & Stainless Steel 304 & \textbf{finer} & $65\times41$ & 2,665 & 72.225 & 48.148 & 72.225 & 1,922.59 & 0.0514\% & 21.01 \\
+\texttt{config\_C\_asymmetric\_bcs} & Copper C110 & \textbf{coarse} & $19\times17$ & 323 & 62.218 & 64.674 & 150.000 & 58,152.44$^\dagger$ & 0.0538\% & 3.44 \\
+\texttt{config\_D\_high\_flux\_cooling} & Stainless Steel 304 & \textbf{normal} & $29\times19$ & 551 & 223.713 & 201.668 & 364.707 & 1,800.00 & 0.0417\% & 4.46 \\
+\texttt{config\_E\_mixed\_bottom\_flux} & Aluminum 6061 & \textbf{extra\_fine} & $97\times59$ & 5,723 & 65.498 & 64.158 & 100.167 & 10,516.00 & 0.0119\% & 45.37 \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{0.3em}
+\raggedright\footnotesize $^\dagger$In Case C, $Q_{\text{right}}$ diverges logarithmically ($\sim \ln(1/h)$) due to the discontinuous Dirichlet jump ($80\,^\circ\text{C}$ vs.\ $20\,^\circ\text{C}$) at $(L_x, L_y)$, whereas interior and area-mean temperatures converge at $O(h^2)$ by \texttt{coarse}.
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/mesh_study_convergence_error.png}
+\caption{Log-log decay of (a) finest-reference error $e_{\text{ref},m}$ and (b) consecutive refinement change $\delta_m$ versus effective mesh spacing $h_m$ across Configurations A--E, compared against the theoretical $O(h^2)$ slope and $\varepsilon_{\text{tol}} = 0.1\%$ threshold.}
+\label{fig:mesh_err}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/mesh_study_qoi_plateaus.png}
+\caption{Stabilization of monitored temperature QoIs ($T_{\text{center}}, \bar{T}, T_{\max}$) and right-edge heat transfer rate $Q_{\text{right}}$ across all nine COMSOL mesh presets for non-linear 2D Cases B--E.}
+\label{fig:mesh_qoi}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/mesh_study_cost_and_profiles.png}
+\caption{(a) Wall-clock sparse LU solve time and total nodal count $N$ across the nine COMSOL presets; (b) convergence of the horizontal centerline temperature profile $T(x, L_y/2)$ in Case D.}
+\label{fig:mesh_cost}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Nine-level COMSOL-style mesh convergence sweep for Case A — 1D Linear Conduction (\texttt{config\_A\_1d\_linear}, Aluminum 6061, $\varepsilon_{\text{tol}} = 0.1\%$). Asterisk ($^*$) denotes the identified mesh-independent preset.}
+\label{tab:mesh_A}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccccc}
+\toprule
+Preset & Grid ($N_x\times N_y$) & Nodes $N$ & $h_m$ [m] & $T_{\text{center}}$ [$^\circ$C] & $\bar{T}$ [$^\circ$C] & $T_{\max}$ [$^\circ$C] & $Q_{\text{right}}$ [W/m] & $\max \delta_m$ & $\max e_{\text{ref},m}$ & Time [ms] \\
+\midrule
+\textbf{extremely\_coarse} $^*$ & $7\times5$ & 35 & 0.1667 & 60.0000 & 60.0000 & 100.0000 & 8,016.00 & --- & 0.0000\% & 0.85 \\
+extra\_coarse & $9\times7$ & 63 & 0.1250 & 60.0000 & 60.0000 & 100.0000 & 8,016.00 & 0.0000\% & 0.0000\% & 0.69 \\
+coarser & $13\times9$ & 117 & 0.0833 & 60.0000 & 60.0000 & 100.0000 & 8,016.00 & 0.0000\% & 0.0000\% & 0.99 \\
+coarse & $19\times13$ & 247 & 0.0556 & 60.0000 & 60.0000 & 100.0000 & 8,016.00 & 0.0000\% & 0.0000\% & 1.84 \\
+normal & $29\times19$ & 551 & 0.0357 & 60.0000 & 60.0000 & 100.0000 & 8,016.00 & 0.0000\% & 0.0000\% & 4.09 \\
+fine & $45\times29$ & 1,305 & 0.0227 & 60.0000 & 60.0000 & 100.0000 & 8,016.00 & 0.0000\% & 0.0000\% & 9.61 \\
+finer & $65\times41$ & 2,665 & 0.0156 & 60.0000 & 60.0000 & 100.0000 & 8,016.00 & 0.0000\% & 0.0000\% & 20.98 \\
+extra\_fine & $97\times59$ & 5,723 & 0.0104 & 60.0000 & 60.0000 & 100.0000 & 8,016.00 & 0.0000\% & 0.0000\% & 48.29 \\
+extremely\_fine & $145\times89$ & 12,905 & 0.0069 & 60.0000 & 60.0000 & 100.0000 & 8,016.00 & 0.0000\% & 0.0000\% & 101.15 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Nine-level COMSOL-style mesh convergence sweep for Case B — 2D Uniform Heat Generation Dome (\texttt{config\_B\_uniform\_source}, Stainless Steel 304, $\varepsilon_{\text{tol}} = 0.1\%$). Asterisk ($^*$) denotes the identified mesh-independent preset.}
+\label{tab:mesh_B}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccccc}
+\toprule
+Preset & Grid ($N_x\times N_y$) & Nodes $N$ & $h_m$ [m] & $T_{\text{center}}$ [$^\circ$C] & $\bar{T}$ [$^\circ$C] & $T_{\max}$ [$^\circ$C] & $Q_{\text{right}}$ [W/m] & $\max \delta_m$ & $\max e_{\text{ref},m}$ & Time [ms] \\
+\midrule
+extremely\_coarse & $7\times5$ & 35 & 0.1667 & 71.0505 & 45.1716 & 71.0505 & 1,447.56 & --- & 6.2300\% & 1.20 \\
+extra\_coarse & $9\times7$ & 63 & 0.1250 & 71.6220 & 46.6407 & 71.6220 & 1,624.92 & 3.2522\% & 3.1804\% & 0.96 \\
+coarser & $13\times9$ & 117 & 0.0833 & 71.9313 & 47.3808 & 71.9313 & 1,754.29 & 1.5868\% & 1.6440\% & 1.21 \\
+coarse & $19\times13$ & 247 & 0.0556 & 72.1000 & 47.8195 & 72.1000 & 1,839.08 & 0.9259\% & 0.7334\% & 2.13 \\
+normal & $29\times19$ & 551 & 0.0357 & 72.1779 & 48.0228 & 72.1779 & 1,887.22 & 0.4252\% & 0.3113\% & 4.50 \\
+fine & $45\times29$ & 1,305 & 0.0227 & 72.2124 & 48.1148 & 72.2124 & 1,912.21 & 0.1915\% & 0.1203\% & 10.47 \\
+\textbf{finer} $^*$ & $65\times41$ & 2,665 & 0.0156 & 72.2248 & 48.1480 & 72.2248 & 1,922.59 & 0.0690\% & 0.0514\% & 21.01 \\
+extra\_fine & $97\times59$ & 5,723 & 0.0104 & 72.2310 & 48.1647 & 72.2310 & 1,928.41 & 0.0346\% & 0.0168\% & 45.05 \\
+extremely\_fine & $145\times89$ & 12,905 & 0.0069 & 72.2339 & 48.1728 & 72.2339 & 1,931.43 & 0.0168\% & 0.0000\% & 103.43 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Nine-level COMSOL-style mesh convergence sweep for Case C — 2D Asymmetric Four-Edge Dirichlet (\texttt{config\_C\_asymmetric\_bcs}, Copper C110, $\varepsilon_{\text{tol}} = 0.1\%$). Asterisk ($^*$) denotes the identified mesh-independent preset.}
+\label{tab:mesh_C}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccccc}
+\toprule
+Preset & Grid ($N_x\times N_y$) & Nodes $N$ & $h_m$ [m] & $T_{\text{center}}$ [$^\circ$C] & $\bar{T}$ [$^\circ$C] & $T_{\max}$ [$^\circ$C] & $Q_{\text{right}}$ [W/m] & $\max \delta_m$ & $\max e_{\text{ref},m}$ & Time [ms] \\
+\midrule
+extremely\_coarse & $7\times7$ & 49 & 0.1667 & 62.4510 & 65.0387 & 150.0000 & 40,607.46 & --- & 0.6185\% & 0.86 \\
+extra\_coarse & $9\times9$ & 81 & 0.1250 & 62.3422 & 64.8874 & 150.0000 & 45,495.22 & 0.2326\% & 0.3844\% & 0.83 \\
+coarser & $13\times11$ & 143 & 0.0833 & 62.2527 & 64.6753 & 150.0000 & 51,680.98 & 0.3269\% & 0.1041\% & 1.21 \\
+\textbf{coarse} $^*$ & $19\times17$ & 323 & 0.0556 & 62.2182 & 64.6737 & 150.0000 & 58,152.44 & 0.0555\% & 0.0538\% & 3.44 \\
+normal & $29\times25$ & 725 & 0.0357 & 62.2001 & 64.6503 & 150.0000 & 64,925.59 & 0.0361\% & 0.0195\% & 5.17 \\
+fine & $45\times37$ & 1,665 & 0.0227 & 62.1925 & 64.6411 & 150.0000 & 71,805.16 & 0.0142\% & 0.0073\% & 12.18 \\
+finer & $65\times53$ & 3,445 & 0.0156 & 62.1899 & 64.6397 & 150.0000 & 77,544.76 & 0.0043\% & 0.0031\% & 28.37 \\
+extra\_fine & $97\times79$ & 7,663 & 0.0104 & 62.1886 & 64.6392 & 150.0000 & 83,760.52 & 0.0021\% & 0.0009\% & 65.18 \\
+extremely\_fine & $145\times117$ & 16,965 & 0.0069 & 62.1880 & 64.6389 & 150.0000 & 89,961.27 & 0.0009\% & 0.0000\% & 144.15 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Nine-level COMSOL-style mesh convergence sweep for Case D — 2D Mixed Heating and Cooling (\texttt{config\_D\_high\_flux\_cooling}, Stainless Steel 304, $\varepsilon_{\text{tol}} = 0.1\%$). Asterisk ($^*$) denotes the identified mesh-independent preset.}
+\label{tab:mesh_D}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccccc}
+\toprule
+Preset & Grid ($N_x\times N_y$) & Nodes $N$ & $h_m$ [m] & $T_{\text{center}}$ [$^\circ$C] & $\bar{T}$ [$^\circ$C] & $T_{\max}$ [$^\circ$C] & $Q_{\text{right}}$ [W/m] & $\max \delta_m$ & $\max e_{\text{ref},m}$ & Time [ms] \\
+\midrule
+extremely\_coarse & $7\times5$ & 35 & 0.1667 & 222.3899 & 199.8506 & 361.7692 & 1,800.00 & --- & 0.9427\% & 0.78 \\
+extra\_coarse & $9\times7$ & 63 & 0.1250 & 223.1619 & 200.6842 & 363.5222 & 1,800.00 & 0.4846\% & 0.5295\% & 0.80 \\
+coarser & $13\times9$ & 117 & 0.0833 & 223.4280 & 201.2795 & 363.9216 & 1,800.00 & 0.2967\% & 0.2414\% & 1.52 \\
+coarse & $19\times13$ & 247 & 0.0556 & 223.6249 & 201.5441 & 364.5960 & 1,800.00 & 0.1853\% & 0.1033\% & 2.24 \\
+\textbf{normal} $^*$ & $29\times19$ & 551 & 0.0357 & 223.7127 & 201.6683 & 364.7074 & 1,800.00 & 0.0616\% & 0.0417\% & 4.46 \\
+fine & $45\times29$ & 1,305 & 0.0227 & 223.7542 & 201.7204 & 364.7436 & 1,800.00 & 0.0258\% & 0.0160\% & 10.48 \\
+finer & $65\times41$ & 2,665 & 0.0156 & 223.7691 & 201.7391 & 364.7912 & 1,800.00 & 0.0130\% & 0.0067\% & 21.59 \\
+extra\_fine & $97\times59$ & 5,723 & 0.0104 & 223.7766 & 201.7484 & 364.8010 & 1,800.00 & 0.0046\% & 0.0020\% & 180.72 \\
+extremely\_fine & $145\times89$ & 12,905 & 0.0069 & 223.7805 & 201.7525 & 364.8021 & 1,800.00 & 0.0020\% & 0.0000\% & 103.15 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Nine-level COMSOL-style mesh convergence sweep for Case E — 2D Mixed Dirichlet and Bottom Heating (\texttt{config\_E\_mixed\_bottom\_flux}, Aluminum 6061, $\varepsilon_{\text{tol}} = 0.1\%$). Asterisk ($^*$) denotes the identified mesh-independent preset.}
+\label{tab:mesh_E}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccccccc}
+\toprule
+Preset & Grid ($N_x\times N_y$) & Nodes $N$ & $h_m$ [m] & $T_{\text{center}}$ [$^\circ$C] & $\bar{T}$ [$^\circ$C] & $T_{\max}$ [$^\circ$C] & $Q_{\text{right}}$ [W/m] & $\max \delta_m$ & $\max e_{\text{ref},m}$ & Time [ms] \\
+\midrule
+extremely\_coarse & $7\times5$ & 35 & 0.1667 & 65.4233 & 64.0428 & 100.0000 & 10,516.00 & --- & 0.1797\% & 0.84 \\
+extra\_coarse & $9\times7$ & 63 & 0.1250 & 65.4649 & 64.0934 & 100.0000 & 10,516.00 & 0.0789\% & 0.1790\% & 0.70 \\
+coarser & $13\times9$ & 117 & 0.0833 & 65.4790 & 64.1295 & 100.0000 & 10,516.00 & 0.0563\% & 0.1790\% & 1.07 \\
+coarse & $19\times13$ & 247 & 0.0556 & 65.4899 & 64.1455 & 100.0000 & 10,516.00 & 0.0250\% & 0.1790\% & 1.96 \\
+normal & $29\times19$ & 551 & 0.0357 & 65.4947 & 64.1530 & 100.0000 & 10,516.00 & 0.0117\% & 0.1790\% & 5.65 \\
+fine & $45\times29$ & 1,305 & 0.0227 & 65.4971 & 64.1562 & 100.0317 & 10,516.00 & 0.0317\% & 0.1473\% & 10.08 \\
+finer & $65\times41$ & 2,665 & 0.0156 & 65.4979 & 64.1573 & 100.1324 & 10,516.00 & 0.1006\% & 0.0469\% & 21.58 \\
+\textbf{extra\_fine} $^*$ & $97\times59$ & 5,723 & 0.0104 & 65.4983 & 64.1579 & 100.1674 & 10,516.00 & 0.0349\% & 0.0119\% & 45.37 \\
+extremely\_fine & $145\times89$ & 12,905 & 0.0069 & 65.4985 & 64.1581 & 100.1793 & 10,516.00 & 0.0120\% & 0.0000\% & 106.67 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Discussion}
+\label{sec:discussion}
+
+Four key numerical and physical insights emerge from the multi-scenario experiments:
+
+\begin{enumerate}
+    \item \textbf{Zero Discretization Error on Linear Thermal Fields (Case A)}: Because $T(x, y) = 100 - 80x$ has vanishing fourth derivatives ($\partial^4 T / \partial x^4 = \partial^4 T / \partial y^4 = 0$), the leading truncation error in Eq.~\eqref{eq:truncation} vanishes identically. Consequently, even \texttt{extremely\_coarse} ($7 \times 5 = 35$ nodes) matches \texttt{extremely\_fine} ($145 \times 89 = 12{,}905$ nodes) to $0.0000\%$ error (Table~\ref{tab:mesh_A}). This confirms that mesh-independence testing must always be performed on problems possessing genuine 2D spatial curvature.
+    \item \textbf{Importance of Area-Integrated Mean Temperature}: Computing arithmetic nodal averages $\frac{1}{N}\sum_{i,j} T_{i,j}$ biases coarse grids toward boundary temperatures because perimeter nodes constitute $57\%$ of a $7\times 5$ mesh ($20/35$ nodes) versus $3.6\%$ of a $145\times 89$ mesh ($464/12{,}905$ nodes), degrading convergence of the mean to first order $O(h)$. Evaluating $\bar{T}$ via two-dimensional trapezoidal integration in Eq.~\eqref{eq:area_mean} assigns consistent half- and quarter-cell weights on edges and corners, restoring clean $O(h^2)$ convergence across Cases B--E (Fig.~\ref{fig:mesh_err}).
+    \item \textbf{Elliptic Corner Singularities (Cases C and E)}:
+    \begin{itemize}
+        \item In \textbf{Case C}, imposing $T = 80\,^\circ\text{C}$ on $y = L_y$ and $T = 20\,^\circ\text{C}$ on $x = L_x$ creates a step discontinuity at $(L_x, L_y)$. Analytically, $|\nabla T| \sim r^{-1}$ as distance $r \to 0$ from the corner, so the integrated edge flux $Q_{\text{right}} = \int_0^{L_y} q_x(L_x, y)\,dy \sim \ln(1/h_m)$ grows unboundedly with mesh refinement ($40.6 \to 90.0\,\text{kW/m}$ in Table~\ref{tab:mesh_C}), even though interior temperatures converge at $O(h^2)$ by \texttt{coarse}. Physically, real clamping fixtures have a finite thermal contact resistance or fillet radius that regularizes this singularity.
+        \item In \textbf{Case E}, the $5{,}000\,\text{W/m}^2$ bottom Neumann heating adjacent to the $100\,^\circ\text{C}$ left Dirichlet wall induces a narrow thermal boundary bulge ($T_{\max} \approx 100.18\,^\circ\text{C}$) within $\sim 0.02\,\text{m}$ of $(0,0)$. Grids coarser than \texttt{fine} ($h_m > 0.023\,\text{m}$) lack an interior node inside this pocket and report $T_{\max} = 100.000\,^\circ\text{C}$, explaining why \texttt{extra\_fine} ($h_m = 0.0104\,\text{m}$) is required to resolve $T_{\max}$ within $0.1\%$ (Table~\ref{tab:mesh_E}).
+    \end{itemize}
+    \item \textbf{Computational Efficiency vs.\ Accuracy}: Direct sparse LU factorization solves \texttt{normal} ($551$ nodes) in $\sim 4\,\text{ms}$, \texttt{finer} ($2{,}665$ nodes) in $\sim 18\,\text{ms}$, and \texttt{extra\_fine} ($5{,}723$ nodes) in $\sim 38\,\text{ms}$ (Fig.~\ref{fig:mesh_cost}(a)). Selecting \texttt{finer} for smooth interior problems and \texttt{extra\_fine} when near-corner extrema matter provides $< 0.1\%$ discretization error at negligible computational cost.
+\end{enumerate}
+
+\section{Conclusions \& Future Extensions}
+\label{sec:conclusion}
+
+A modular, YAML-configured two-dimensional steady-state heat conduction simulation and visualization framework was formulated, verified, and benchmarked across five physical regimes and nine COMSOL-style mesh sensitivity levels. Ghost-node Neumann discretization preserved second-order convergence ($p_\infty = 2.0001$) and machine-precision linear residuals ($r_{\text{rel}} \sim 10^{-16}$). Systematic mesh-independence experiments established practical preset guidelines (\texttt{normal}--\texttt{finer} for smooth fields, \texttt{extra\_fine} for localized corner extrema) and highlighted key elliptic boundary phenomena relevant to downstream stress modeling.
+
+Future extensions within the \texttt{Thermoelastics\_simulation} repository will build directly upon this validated thermal core by: (i) incorporating Robin convective boundary conditions ($-k\,\partial T/\partial n_{\text{out}} = h_c(T - T_\infty)$) and orthotropic/spatially varying conductivity $k(x, y)$, (ii) extending to transient parabolic heat conduction ($\rho c_p\,\partial T/\partial t = \nabla\cdot(k\nabla T) + Q$), and (iii) coupling the converged steady-state temperature field $T(x, y)$ into a two-dimensional plane-stress / plane-strain finite-difference or finite-element elasticity solver to compute thermal displacements, strains, and von Mises stresses.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

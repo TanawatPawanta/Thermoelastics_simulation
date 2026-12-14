@@ -1,0 +1,29 @@
+# Simulation Config: 1060 Alloy — 1D Mechanical Deformation Validation (SolidWorks)
+#
+# References configs/materials/mat_1060_alloy.yaml for material properties and geometry.
+# Boundary conditions: fixed at left face (x = 0), +25 N axial tensile load at right face (x = L).
+
+material: mat_1060_alloy
+
+mesh:
+  dx: 0.01                        # Axial node spacing [m] (51 nodes for L = 0.50 m)
+
+loads:
+  distributed_q: 0.0              # Uniform distributed axial load q [N/m]
+
+boundary_conditions:
+  left:
+    type: "dirichlet"             # Fixed-1: u(0) = 0 [m]
+    value: 0.0
+  right:
+    type: "neumann"               # Force-1: F_x(L) = +25 N
+    value: 25.0
+
+validation:
+  solidworks_displacement_csv: "result/SW/Part1-Static 1-Results-Displacement1-1.csv"
+  solidworks_stress_csv: null
+
+visualization:
+  colormap: "jet"
+  deformation_scale: 180000.0     # Visual magnification factor for Fig. 1
+  figure_dpi: 120

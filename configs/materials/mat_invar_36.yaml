@@ -1,0 +1,11 @@
+# Material Config: Invar 36
+
+material:
+  name: "Invar 36"
+  category: "Nickel-Iron Alloys"
+  thermal_conductivity: 10.5      # k [W/(m*K)]
+  density: 8050.0                 # rho [kg/m^3]
+  specific_heat: 515.0            # cp [J/(kg*K)]
+  youngs_modulus: 141.0e+9        # E [Pa]
+  poissons_ratio: 0.29            # nu [-]
+  thermal_expansion: 1.2e-6       # alpha [1/K]

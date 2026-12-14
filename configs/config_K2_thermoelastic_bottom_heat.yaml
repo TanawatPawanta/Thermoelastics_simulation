@@ -1,0 +1,68 @@
+# Config K2 — Extended Single Aluminum 6061 Plate with Bottom Heat Generation (XZ Plane)
+#
+# Extends Config K by replacing the 1D bottom-Dirichlet heating with localized bottom heat
+# generation (inward bottom heat flux + Gaussian heat source near the bottom center),
+# cooled top edge (20 degC), and insulated left/right sides, yielding a 2D non-uniform
+# temperature field and nontrivial center-point thermal/mechanical mesh convergence.
+
+material: mat_aluminum_6061
+
+geometry:
+  length_x: 1.0                   # Lx [m]
+  length_z: 0.6                   # Lz [m]
+
+mesh:
+  dx: 0.02                        # Horizontal cell spacing [m]
+  dz: 0.02                        # Vertical cell spacing [m]
+
+heat_source:
+  uniform_q: 0.0
+  gaussian_sources:
+    - x0: 0.50                    # Localized heater near bottom center [m]
+      z0: 0.06
+      amplitude: 2.5e+6           # Peak volumetric heating [W/m^3]
+      sigma: 0.08                 # Spread radius [m]
+
+boundary_conditions:
+  left:
+    type: "neumann"
+    value: 0.0
+  right:
+    type: "neumann"
+    value: 0.0
+  top:
+    type: "dirichlet"
+    value: 20.0
+  bottom:
+    type: "neumann"
+    value: 15000.0                # Inward bottom heat flux [W/m^2]
+
+mechanics:
+  enabled: true
+  model: "plane_stress"
+  reference_temperature: 20.0
+  boundary_conditions:
+    left:
+      type: "roller_x"            # ux = 0, tz = 0
+    right:
+      type: "free"
+    top:
+      type: "free"
+    bottom:
+      type: "roller_z"            # uz = 0, tx = 0
+
+output:
+  save_results: false
+  result_dir: "result"
+  run_name: "config_K2_thermoelastic_bottom_heat"
+  save_solution: true
+  save_figures: true
+
+visualization:
+  temperature_unit: "°C"
+  colormap: "inferno"
+  contour_levels: 20
+  quiver_stride: 4
+  figure_dpi: 120
+  cross_section_x: [0.50]
+  cross_section_z: [0.30]
