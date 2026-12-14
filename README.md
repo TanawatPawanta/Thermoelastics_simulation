@@ -30,7 +30,7 @@ where $T(x, z)$ is steady-state temperature [°C or K], $k(x, z) > 0$ is isotrop
 For a 1D axial bar of length $L$ [m], Young's modulus $E(x)$ [Pa], and cross-sectional area $A(x)$ [m²] under distributed axial load $q(x)$ [N/m], static equilibrium is governed by Eq. (3):
 
 $$
--\frac{d}{dx}\ \left(E(x)A(x)\ \frac{du}{dx}\right) = q(x), \qquad F_x(x) = E(x)A(x)\,\frac{du}{dx} \qquad (3)
+-\frac{d}{dx}\ \left(E(x)A(x)\ \frac{du}{dx}\right) = q(x), \qquad F_x(x) = E(x)A(x)\ \frac{du}{dx} \qquad (3)
 $$
 
 where $u(x)$ is axial displacement [m] and $F_x(x)$ is the internal axial force along the $x$-axis [N]. Discretized with a conservative 2nd-order half-node FDM stencil and ghost-node Neumann tip boundary condition ($F_x(L) = P$).
