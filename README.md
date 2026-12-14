@@ -16,11 +16,11 @@ All simulation parameters are separated into a **split YAML configuration archit
 On a 2D rectangular domain $\Omega = [0, L_x] \times [0, L_z]$ formed by $M \ge 1$ vertically stacked plates (width $L_x$ [m], layer heights $H_1, \dots, H_M$ [m]), steady-state heat conduction is governed by Eq. (1) and Fourier's law Eq. (2):
 
 $$
--\nabla \cdot \big(k(x, z)\,\nabla T\big) = Q(x, z) \tag{1}
+-\nabla \cdot \big(k(x, z)\,\nabla T\big) = Q(x, z) \qquad (1)
 $$
 
 $$
-\mathbf{q} = -k\,\nabla T = \left(-k\frac{\partial T}{\partial x},\; -k\frac{\partial T}{\partial z}\right) \tag{2}
+\mathbf{q} = -k\,\nabla T = \left(-k\frac{\partial T}{\partial x},\; -k\frac{\partial T}{\partial z}\right) \qquad (2)
 $$
 
 where $T(x, z)$ is steady-state temperature [°C or K], $k(x, z) > 0$ is isotropic thermal conductivity [W/(m·K)], $Q(x, z)$ is internal volumetric heat generation [W/m³], and $\mathbf{q} = (q_x, q_z)$ is conductive heat flux [W/m²]. External edges support Dirichlet ($T = T_b$) and Neumann ($k\,\partial T / \partial n_{\text{out}} = q_{\text{in}}$) boundary conditions, with temperature and normal heat-flux continuity across internal horizontal plate interfaces.
@@ -30,7 +30,7 @@ where $T(x, z)$ is steady-state temperature [°C or K], $k(x, z) > 0$ is isotrop
 For a 1D axial bar of length $L$ [m], Young's modulus $E(x)$ [Pa], and cross-sectional area $A(x)$ [m²] under distributed axial load $q(x)$ [N/m], static equilibrium is governed by Eq. (3):
 
 $$
--\frac{d}{dx}\!\left(E(x)A(x)\,\frac{du}{dx}\right) = q(x), \qquad F_x(x) = E(x)A(x)\,\frac{du}{dx} \tag{3}
+-\frac{d}{dx}\!\left(E(x)A(x)\,\frac{du}{dx}\right) = q(x), \qquad F_x(x) = E(x)A(x)\,\frac{du}{dx} \qquad (3)
 $$
 
 where $u(x)$ is axial displacement [m] and $F_x(x)$ is the internal axial force along the $x$-axis [N]. Discretized with a conservative 2nd-order half-node FDM stencil and ghost-node Neumann tip boundary condition ($F_x(L) = P$).
@@ -40,15 +40,15 @@ where $u(x)$ is axial displacement [m] and $F_x(x)$ is the internal axial force 
 With 2D displacement $\mathbf{u} = (u_x, u_z)$ [m], small-strain kinematics ($\varepsilon_{xx} = \partial u_x / \partial x$, $\varepsilon_{zz} = \partial u_z / \partial z$, $\gamma_{xz} = \partial u_x / \partial z + \partial u_z / \partial x$), and temperature rise $\Delta T(x, z) = T(x, z) - T_{\text{ref}}$ [K] ($\Delta T = 0$ for purely mechanical problems), the Duhamel–Neumann stresses [Pa] are given by Eqs. (4.a)–(4.c):
 
 $$
-\sigma_{xx} = (\lambda_m^* + 2\mu_m)\,\varepsilon_{xx} + \lambda_m^*\,\varepsilon_{zz} - \beta_m^*\,\Delta T \tag{4.a}
+\sigma_{xx} = (\lambda_m^* + 2\mu_m)\,\varepsilon_{xx} + \lambda_m^*\,\varepsilon_{zz} - \beta_m^*\,\Delta T \qquad (4.\text{a})
 $$
 
 $$
-\sigma_{zz} = \lambda_m^*\,\varepsilon_{xx} + (\lambda_m^* + 2\mu_m)\,\varepsilon_{zz} - \beta_m^*\,\Delta T \tag{4.b}
+\sigma_{zz} = \lambda_m^*\,\varepsilon_{xx} + (\lambda_m^* + 2\mu_m)\,\varepsilon_{zz} - \beta_m^*\,\Delta T \qquad (4.\text{b})
 $$
 
 $$
-\tau_{xz} = \mu_m\,\gamma_{xz} \tag{4.c}
+\tau_{xz} = \mu_m\,\gamma_{xz} \qquad (4.\text{c})
 $$
 
 where $\mu_m = \frac{E_m}{2(1+\nu_m)}$ is shear modulus [Pa], and $\lambda_m^*$ [Pa] and $\beta_m^*$ [Pa/K] are the effective Lamé and thermal-stress moduli for `plane_stress` ($\lambda_m^* = \frac{E_m\nu_m}{1-\nu_m^2}$, $\beta_m^* = \frac{E_m\alpha_m}{1-\nu_m}$) or `plane_strain` ($\lambda_m^* = \frac{E_m\nu_m}{(1+\nu_m)(1-2\nu_m)}$, $\beta_m^* = \frac{E_m\alpha_m}{1-2\nu_m}$), computed from Young's modulus $E_m$ [Pa], Poisson's ratio $\nu_m$ [dimensionless], and thermal expansion coefficient $\alpha_m$ [1/K].
@@ -56,11 +56,11 @@ where $\mu_m = \frac{E_m}{2(1+\nu_m)}$ is shear modulus [Pa], and $\lambda_m^*$ 
 Inside each homogeneous layer $m$, static equilibrium yields the coupled 2D Navier–Cauchy PDEs, Eqs. (5.a)–(5.b):
 
 $$
--(\lambda_m^* + 2\mu_m)\frac{\partial^2 u_x}{\partial x^2} - \mu_m\frac{\partial^2 u_x}{\partial z^2} - (\lambda_m^* + \mu_m)\frac{\partial^2 u_z}{\partial x \partial z} = b_x - \beta_m^*\frac{\partial T}{\partial x} \tag{5.a}
+-(\lambda_m^* + 2\mu_m)\frac{\partial^2 u_x}{\partial x^2} - \mu_m\frac{\partial^2 u_x}{\partial z^2} - (\lambda_m^* + \mu_m)\frac{\partial^2 u_z}{\partial x \partial z} = b_x - \beta_m^*\frac{\partial T}{\partial x} \qquad (5.\text{a})
 $$
 
 $$
--\mu_m\frac{\partial^2 u_z}{\partial x^2} - (\lambda_m^* + 2\mu_m)\frac{\partial^2 u_z}{\partial z^2} - (\lambda_m^* + \mu_m)\frac{\partial^2 u_x}{\partial x \partial z} = b_z - \beta_m^*\frac{\partial T}{\partial z} \tag{5.b}
+-\mu_m\frac{\partial^2 u_z}{\partial x^2} - (\lambda_m^* + 2\mu_m)\frac{\partial^2 u_z}{\partial z^2} - (\lambda_m^* + \mu_m)\frac{\partial^2 u_x}{\partial x \partial z} = b_z - \beta_m^*\frac{\partial T}{\partial z} \qquad (5.\text{b})
 $$
 
 where $b_x, b_z$ are volumetric body forces [N/m³]. Discretized with a 9-point 2nd-order FDM interior stencil, 3-point one-sided traction boundaries (supporting uniform axial tension $t_x = F_x / (L_z t)$ and parabolic Timoshenko shear $t_z(z) = \frac{3 F_z}{2 L_z t}[1 - (2z/L_z - 1)^2]$), and 2nd-order traction continuity across internal multi-material interfaces.
